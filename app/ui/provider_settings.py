@@ -57,6 +57,9 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         self.api_prefix.setPlaceholderText("เว้นว่างไว้ — กรอกเฉพาะเมื่อ server อยู่ใต้ subpath")
         self.model = QtWidgets.QLineEdit()
         self.ca = QtWidgets.QLineEdit()
+        # บั๊ก #35: เครือข่ายบังคับ proxy — ผู้ใช้กรอก proxy ขององค์กรเอง (ว่าง = direct)
+        self.proxy = QtWidgets.QLineEdit()
+        self.proxy.setPlaceholderText("เว้นว่างถ้าเชื่อมต่อตรงได้ — เช่น http://proxy.corp:8080")
         ca_btn = QtWidgets.QPushButton("เลือกไฟล์…")
         ca_btn.clicked.connect(self._pick_ca)
         ca_row = QtWidgets.QHBoxLayout()
@@ -64,6 +67,14 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         ca_row.addWidget(ca_btn)
         ca_w = QtWidgets.QWidget()
         ca_w.setLayout(ca_row)
+        proxy_row = QtWidgets.QHBoxLayout()
+        proxy_row.addWidget(self.proxy)
+        proxy_w = QtWidgets.QWidget()
+        proxy_w.setLayout(proxy_row)
+        proxy_hint = QtWidgets.QLabel(
+            "จำเป็นเมื่อเครือข่ายบังคับผ่าน proxy องค์กร (เบราว์เซอร์ใช้ได้แต่แอป-connect ไม่ได้) — "
+            "ดูค่าได้จาก Windows Settings → Network → Proxy")
+        proxy_hint.setWordWrap(True)
         self.key_edit = QtWidgets.QLineEdit()
         self.key_edit.setEchoMode(QtWidgets.QLineEdit.Password)
         self.key_edit.setPlaceholderText("•••••• (เก็บใน vault)")
@@ -81,6 +92,8 @@ class ProviderSettingsPage(QtWidgets.QWidget):
             "จำเป็นเมื่อ server ใช้ใบรับรองลงนามเอง (เช่น Open WebUI Local CA) — เลือกไฟล์ .pem ของ CA")
         ca_hint.setWordWrap(True)
         form.addRow(ca_hint)
+        form.addRow("Proxy URL:", proxy_w)
+        form.addRow(proxy_hint)
         form.addRow("API key:", self.key_edit)
         form.addRow("Timeout (วินาที):", self.timeout)
         form.addRow("", self.cloud_optin)
@@ -174,6 +187,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
             cloud_opt_in=self.cloud_optin.isChecked(),
             allow_insecure_http=self.allow_http.isChecked(),
             ca_bundle_path=self.ca.text().strip(),  # บั๊ก #25: เดิมทำหายตอนบันทึก
+            proxy_url=self.proxy.text().strip(),    # บั๊ก #35: เดิมไม่มีช่องให้กรอก
         )
 
     def _pick_ca(self):
@@ -196,6 +210,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
                 "api_prefix": cur.api_prefix,
                 "model_id": cur.model_id,
                 "ca_bundle_path": cur.ca_bundle_path,
+                "proxy_url": cur.proxy_url,
                 "timeout_seconds": cur.timeout_seconds,
                 "cloud_opt_in": cur.cloud_opt_in,
                 "allow_insecure_http": cur.allow_insecure_http,
@@ -208,6 +223,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         self.api_prefix.setText(str(src.get("api_prefix", "")))
         self.model.setText(str(src.get("model_id", "")))
         self.ca.setText(str(src.get("ca_bundle_path", "")))
+        self.proxy.setText(str(src.get("proxy_url", "")))
         if "timeout_seconds" in src:
             self.timeout.setValue(float(src["timeout_seconds"]))
         self.cloud_optin.setChecked(bool(src.get("cloud_opt_in", False)))
@@ -226,6 +242,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
             "api_prefix": self.api_prefix.text().strip(),
             "model_id": self.model.text().strip(),
             "ca_bundle_path": self.ca.text().strip(),
+            "proxy_url": self.proxy.text().strip(),
             "timeout_seconds": float(self.timeout.value()),
             "cloud_opt_in": self.cloud_optin.isChecked(),
             "allow_insecure_http": self.allow_http.isChecked(),

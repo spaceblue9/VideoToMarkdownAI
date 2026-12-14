@@ -74,3 +74,33 @@ def test_auth_error_raised():
         p = OpenRouterProvider(make_cfg())
         with pytest.raises(ProviderAuthError):
             asyncio.run(p.list_models())
+
+
+def test_proxy_url_passed_to_http_client(monkeypatch):
+    """บั๊ก #35 (พบจริง 2026-12-14): เครือข่ายองค์กรบังคับผ่าน proxy — PowerShell
+    (Schannel/IE settings) ใช้ได้ แต่ Python httpx direct โดน RST (WinError 10054)
+    → provider ต้องส่ง config.proxy_url เข้า http_client เสมอ ( พิสูจน์ด้วย spy)"""
+    calls = []
+
+    def spy(timeout, ca_bundle_path="", proxy_url=""):
+        calls.append((timeout, ca_bundle_path, proxy_url))
+        return object()  # ไม่สร้าง client จริง — แค่ตรวจว่าส่งพารามิเตอร์ครบ
+
+    monkeypatch.setattr("app.providers.openrouter.http_client", spy)
+    p = OpenRouterProvider(make_cfg(proxy_url="http://muproxy-basic.mahidol:8080"))
+    p._client_factory()
+    assert calls == [(5, "", "http://muproxy-basic.mahidol:8080")]
+
+
+def test_no_proxy_keeps_direct(monkeypatch):
+    """บั๊ก #35: ไม่กรอก proxy = direct (ไม่ส่งอะไรเปลี่ยนพฤติกรรมเดิม)"""
+    calls = []
+
+    def spy(timeout, ca_bundle_path="", proxy_url=""):
+        calls.append(proxy_url)
+        return object()
+
+    monkeypatch.setattr("app.providers.openrouter.http_client", spy)
+    p = OpenRouterProvider(make_cfg())
+    p._client_factory()
+    assert calls == [""]

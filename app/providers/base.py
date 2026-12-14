@@ -41,11 +41,16 @@ class Capability:
         self.max_context_tokens = max_context_tokens
 
 
-def http_client(timeout: float, ca_bundle_path: str = "") -> httpx.AsyncClient:
+def http_client(timeout: float, ca_bundle_path: str = "",
+                proxy_url: str = "") -> httpx.AsyncClient:
     verify: bool | str = True  # strict TLS verification; never verify=False by default
     if ca_bundle_path:
         verify = ca_bundle_path
-    return httpx.AsyncClient(timeout=timeout, verify=verify, follow_redirects=False)
+    kwargs = {}
+    if proxy_url:
+        kwargs["proxy"] = proxy_url  # httpx>=0.28 (บั๊ก #35: network บังคับ proxy)
+    return httpx.AsyncClient(timeout=timeout, verify=verify,
+                             follow_redirects=False, **kwargs)
 
 
 def translate_http_error(exc: Exception, status: int | None = None) -> AppError:

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #35 (2026-12-14): OpenRouter Test Connection ไม่ผ่าน — เครือข่ายบังคับ proxy แต่ httpx ไม่อ่าน IE settings
+- หลักฐาน: PowerShell `Invoke-WebRequest https://openrouter.ai/api/v1/models` = 200 แต่ Python `httpx.get()` = `ConnectError [WinError 10054]`; ระบบมี `ProxyEnable=1, ProxyServer=http://muproxy-basic.mahidol:8080` (PowerShell/เบราว์เซอร์อ่านอัตโนมัติ, httpx ไม่) — ยืนยันว่าผ่าน proxy ได้ (HTTP 200, 466 models)
+- แก้: `ProviderConfig.proxy_url` (ว่าง=direct) + `http_client()` รองรับ `proxy=` ทั้ง 4 providers + หน้า Settings เพิ่มช่อง "Proxy URL" + hint (carry ผ่าน save/snapshot/profiles)
+- regression 3 (`test_provider_openrouter.py` 2 + `test_provider_settings.py` 1) → suite **336 passed + 4 skipped**
+
 ### Fixed — บั๊ก #34 (2026-12-14): หน้า Settings สลับ Provider แล้วค่าเดิมค้าง (ผู้ใช้พบระหว่างลอง OpenRouter)
 - อาการ (screenshot ผู้ใช้): เลือก "OpenRouter (cloud — ต้อง opt-in)" แล้ว Base URL ยังเป็น `https://172.29.84.14`, Model ID ยังเป็น `vllm/...`, CA ยังชี้ pem ของ OpenWebUI — ต้นเหตุ: `_load_provider()` โหลดค่าจาก cfg เฉพาะเมื่อ pid ตรงกับ provider ที่ active
 - แก้: `AppConfig.provider_profiles` (non-secret ต่อ provider, persist ใน config.json) + `_load_provider()` snapshot provider ก่อนสลับ (`_snapshot`) แล้วโหลดของใหม่จาก profile → `PROVIDER_DEFAULTS` (openrouter=`https://openrouter.ai` ฯลฯ) + `_save()` snapshot provider ที่ active; checkbox cloud opt-in ยังต้องให้ผู้ใช้ติ๊กเองเสมอ

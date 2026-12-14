@@ -15,11 +15,11 @@
 | Player | VLC ติดตั้ง (`C:\Program Files\VideoLAN\VLC\vlc.exe`); **mpv 0.42.0 ติดตั้งแล้ว** (`C:\Program Files\MPV Player\mpv.exe` — winget `shinchiro.mpv`) |
 | เครือข่าย | Python TLS ไป pypi/github ถูกบล็อก (WinError 10054); **มี live API test แล้ว**: Open WebUI ที่ `https://172.29.84.14` (CA: "Open WebUI Local CA" → `certs/openwebui_local_ca.pem`) |
 
-## 2. ผลรันล่าสุด (2026-12-14, ครั้งที่สิบสอง — บั๊ก #34 สลับ Provider แล้วค่าค้างจาก provider ก่อนหน้า)
+## 2. ผลรันล่าสุด (2026-12-14, ครั้งที่สิบสาม — บั๊ก #35 เครือข่ายบังคับ proxy, httpx ไม่อ่าน IE settings)
 
 ```
 > python -m pytest        (เครื่องนี้ — videomd:// ลงทะเบียนจริงอยู่)
-333 passed, 4 skipped
+336 passed, 4 skipped
 
 > python -m ruff check app scripts tests entry_videomd.py
 All checks passed!
@@ -42,7 +42,7 @@ suspect chars: 0
 
 Skip 4 รายการ: `test_find_player_none_available` (เครื่องนี้มี VLC ติดตั้งจริง) + 3 `test_protocol_registration` (skip โดย design เมื่อ `videomd://` ถูก register อยู่ — "refusing to disturb"; ยืนยัน Suite เขียวเต็มเมื่อ unregister ครั้งล่าสุด 2026-12-11)
 
-## 3. จำนวน tests แยกไฟล์ (337 collected = 333 passed + 4 skipped)
+## 3. จำนวน tests แยกไฟล์ (340 collected = 336 passed + 4 skipped)
 
 | ไฟล์ | จำนวน | ครอบคลุม |
 |---|---|---|
@@ -79,9 +79,9 @@ Skip 4 รายการ: `test_find_player_none_available` (เครื่อ
 | tests/integration/test_ui_shell.py | 3 | MainWindow offscreen construct + nav switch; mock ไม่อยู่ใน production registry |
 | tests/integration/test_whisper_real.py | 3 | **faster-whisper ของจริง** บน WAV ที่ ffmpeg extract จาก fixture: valid Transcript, duration≈6s, progress/cancel + **offline (socket blocked)** (T502) |
 | tests/unit/test_config.py | 12 | AppConfig/ProviderConfig, **ไม่มี secret fields (structural)**, env override, validate_for_use (รวม regression บั๊ก #20), resolve ffmpeg |
-| tests/unit/test_provider_openrouter.py | 6 | cloud opt-in guard, default/custom base_url, Bearer header, 401 mapping |
+| tests/unit/test_provider_openrouter.py | 8 | cloud opt-in guard, default/custom base_url, Bearer header, 401 mapping, **proxy_url ส่งถึง http_client + ไม่กรอก=direct (#35)** |
 | tests/unit/test_whisper_engine.py | 3 | `resolve_local_model`: path passthrough, ชื่อไม่รู้จักคงเดิม, `small` → `tools/models/` |
-| tests/unit/test_provider_settings.py | 4 | **Manual check 2026-12-14**: หน้า Settings carry `ca_bundle_path` (bug #25) + pre-select provider ตาม cfg (bug #26) + **สลับ provider โหลดค่าตัวเอง/สลับกลับไปค่าไม่หาย + profile survive save (bug #34)** |
+| tests/unit/test_provider_settings.py | 5 | **Manual check 2026-12-14**: หน้า Settings carry `ca_bundle_path` (bug #25) + pre-select provider ตาม cfg (bug #26) + **สลับ provider โหลดค่าตัวเอง/สลับกลับไปค่าไม่หาย + profile survive save (bug #34)** + **ช่อง Proxy URL roundtrip (#35)** |
 | tests/unit/test_queue_worker.py | 2 | **Manual check 2026-12-14 (bug #27)**: QRunnable ไม่มี `.start`/`isRunning` ใน PySide6 6.12 + Signal บน QRunnable ใช้ไม่ได้ → schedule ผ่าน `QThreadPool` + callback object; กด Start จริง → worker รัน pipeline ครบ stage → job completed |
 | tests/unit/test_main_window_open_output.py | 1 | **Manual check 2026-12-14 (bug #28)**: กด "เปิด output" ต้องโหลดไฟล์ + สลับ nav ไปหน้า Preview (เดิมโหลดเข้า stack แต่ไม่สลับหน้า → "ไม่มีอะไรเกิดขึ้น") |
 | tests/unit/test_theme.py | 2 | **UI refresh 2026-12-14**: pastel stylesheet selectors ครบ (`#primary/#danger/#sidenav/#card/#h2` + accent จริง) + `STATE_COLORS` ต้องครอบคลุมทุก state ใน `STATE_TH` |
@@ -321,6 +321,8 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 33. **คอลัมน์ 5 (Provider/Model) ในตาราง Queue แสดงแค่ "/" บนงานจากคิว GUI** (พบ 2026-12-14 หลังผู้ใช้ยืนยันปุ่มลบงานใช้ได้แล้ว — ผู้ใช้: "ทำไมช่องที่ 5 จึงมีแค่ /"): งาน 2 ตัวล่าสุด (`4248a58e`, `4163b60a`) `provider_id`/`model_id` = NULL ใน DB ขณะที่งานเก่า (11 ธ.ค. สร้างผ่าน pipeline ตรง) มีค่าครบ → ต้นเหตุ: `ImportPage._enqueue()` เรียก `jobs.create(vid)` ไม่ส่ง provider/model (ทั้งที่หน้ามี `self.cfg`) + `run_pipeline()` ใช้ job ที่มีอยู่แล้ว (`jobs.get(job_id)`) โดยไม่ backfill + UI render `f"{None or ''}/{None or ''}"` = "/" → แก้ 3 ชั้น: (ก) `import_dialog.py` สร้าง job พร้อม `provider_id`/`model_id` จาก cfg; (ข) `pipeline.py` — job เดิมที่ขาด provider/model บันทึก provider ที่รันจริงกลับตอนเริ่มรัน (ข้อมูลเก่าที่รันแล้วได้แก้ไปด้วย); (ค) `queue_view.py` — ค่าว่างแสดง "ไม่ระบุ" ไม่ใช่ "/"; regression 3 ตัว (`tests/unit/test_job_provider_display.py` 2 + `test_pipeline_e2e.py::test_pipeline_backfills_provider_for_gui_created_job` 1); data repair: 2 แถวเก่าใน DB ผู้ใช้ backfill เป็น openwebui (หลักฐาน: job รันเสร็จผ่าน openwebui จริง — log 200 OK); บทเรียน: ช่องข้อมูลที่ nullable ต้องมี display fallback ที่อ่านง่ายเสมอ + จุดสร้าง record ทุกเส้นทางต้องกรอกฟิลด์สำคัญให้ครบ
 
 34. **สลับ Provider เป็น OpenRouter แล้ว Base URL/Model ID/CA ยังค้างค่าของ OpenWebUI เดิม** (พบ 2026-12-14 จาก screenshot ผู้ใช้): `_load_provider()` เดิมโหลดค่าจาก cfg เฉพาะเมื่อ `cur.provider_id == pid` — ถ้าสลับ combo เป็น provider อื่น ช่องฟอร์มไม่ถูกแตะเลย → ผู้ใช้เห็น URL/CA ของ provider เก่าปนกับ provider ใหม่ (เสี่ยงบันทึก config ผิด) → แก้: (ก) เพิ่ม `AppConfig.provider_profiles` (dict non-secret ต่อ provider — persist ใน config.json); (ข) `_load_provider()` snapshot ค่าของ provider ก่อนสลับ (`_snapshot(prev)`) แล้วโหลดของใหม่จาก profile → default (`PROVIDER_DEFAULTS`: openrouter=`https://openrouter.ai`, ollama/lmstudio=local port, openwebui=ว่างเพราะขึ้นกับหน่วยงาน); (ค) `_save()` snapshot provider ที่ active ด้วย; regression 2 ตัว (`test_provider_settings.py`: สลับไป-กลับค่าไม่ค้าง/ไม่หาย + profile survive save/reopen) → suite 333 + 4
+
+35. **Test Connection OpenRouter ไม่สำเร็จบนเครือข่ายองค์กร — Python TLS โดน RST ทั้งที่ PowerShell ใช้ได้** (พบ 2026-12-14 จากผู้ใช้: "Test Connection: ไม่สำเร็จ"): หลักฐาน — `Invoke-WebRequest https://openrouter.ai/api/v1/models` = HTTP 200 แต่ `httpx.get()` ใน venv = `ConnectError [WinError 10054]`; ต้นเหตุ: เครือข่าย (mahidol) บังคับผ่าน proxy — IE/Windows settings มี `ProxyEnable=1, ProxyServer=http://muproxy-basic.mahidol:8080` ซึ่ง PowerShell/เบราว์เซอร์อ่านอัตโนมัติ แต่ **Python httpx ไม่อ่าน IE proxy settings** (ยืนยัน: `httpx.get(..., proxy=...)` = HTTP 200, 466 models) — เดิมไม่มีทางกรอก proxy ที่ไหนเลย → แก้: (ก) `ProviderConfig.proxy_url` (ว่าง = direct); (ข) `http_client(..., proxy_url)` → `httpx.AsyncClient(proxy=...)` ทั้ง 4 providers; (ค) หน้า Settings เพิ่มช่อง "Proxy URL" + hint + carry ผ่าน save/_snapshot/profiles; regression 3 (`test_provider_openrouter.py` 2: spy ยืนยัน proxy ส่งถึง + ไม่กรอก = direct, `test_provider_settings.py` 1: roundtrip ช่อง) → suite 336 + 4; หมายเหตุ: นี่คือ root cause เดียวกับ network constraint ที่บันทึกใน TASK_STATUS (pypi/github TLS fail) — powershell Schannel ผ่าน, Python ผ่าน proxy เท่านั้น
 
 ## 7. วิธีรันซ้ำ
 

@@ -36,6 +36,9 @@ class ProviderConfig:
     ca_bundle_path: str = ""        # optional enterprise CA
     allow_insecure_http: bool = False  # explicit opt-in for plain-HTTP local hosts
     cloud_opt_in: bool = False      # required for openrouter
+    # บั๊ก #35: เครือข่ายบางแห่งบังคับผ่าน HTTP proxy (PowerShell/เบราว์เซอร์อ่านจาก
+    # IE settings อัตโนมัติ แต่ Python httpx ไม่) → ผู้ใช้กรอก proxy ขององค์กรเอง
+    proxy_url: str = ""             # e.g. http://proxy.corp:8080 — ว่าง = direct
 
     def validate_for_use(self) -> None:
         from .errors import ProviderConfigError

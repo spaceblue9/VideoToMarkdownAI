@@ -16,7 +16,8 @@ class LMStudioProvider:
         config.validate_for_use()
         self.config = config
         self._client_factory = client_factory or (
-            lambda: http_client(config.timeout_seconds, config.ca_bundle_path)
+            lambda: http_client(config.timeout_seconds, config.ca_bundle_path,
+                                config.proxy_url)
         )
 
     async def health_check(self) -> bool:

@@ -30,7 +30,8 @@ class OpenWebUIProvider:
             raise ProviderConfigError(f"expect provider_id={self.id}, got {config.provider_id}")
         self.config = config
         self._client_factory = client_factory or (
-            lambda: http_client(config.timeout_seconds, config.ca_bundle_path)
+            lambda: http_client(config.timeout_seconds, config.ca_bundle_path,
+                                config.proxy_url)
         )
         self._headers = {"Content-Type": "application/json"}
         key = secrets.get_api_key(self.id)

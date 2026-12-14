@@ -100,6 +100,21 @@ def test_profile_survives_save_and_reload(qapp):
     assert page2.model.text() == "m1"
 
 
+def test_settings_page_proxy_roundtrip(qapp):
+    """บั๊ก #35: หน้า Settings ต้องมีช่อง Proxy URL + carry ผ่าน save/reload"""
+    from app.core.config import AppConfig, ProviderConfig
+    from app.ui.provider_settings import ProviderSettingsPage
+
+    cfg = AppConfig(provider=ProviderConfig(
+        provider_id="openrouter", base_url="https://openrouter.ai", model_id="m",
+        cloud_opt_in=True, proxy_url="http://muproxy-basic.mahidol:8080"))
+    page = ProviderSettingsPage(cfg)
+    assert page.proxy.text() == "http://muproxy-basic.mahidol:8080"
+    page.proxy.setText("http://other:3128")
+    pc = page._current_config()
+    assert pc.proxy_url == "http://other:3128"
+
+
 def test_settings_page_ca_edit_roundtrip(qapp, tmp_path):
     from app.core.config import AppConfig, ProviderConfig
     from app.ui.provider_settings import ProviderSettingsPage

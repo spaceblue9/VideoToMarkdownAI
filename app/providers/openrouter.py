@@ -29,7 +29,8 @@ class OpenRouterProvider:
         config.validate_for_use()
         self.config = config
         self._client_factory = client_factory or (
-            lambda: http_client(config.timeout_seconds, config.ca_bundle_path)
+            lambda: http_client(config.timeout_seconds, config.ca_bundle_path,
+                                config.proxy_url)
         )
         self._headers = {"Content-Type": "application/json"}
         from ..storage import secrets
