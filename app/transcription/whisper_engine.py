@@ -1,0 +1,111 @@
+"""faster-whisper wrapper — local STT, CPU int8 default, model configurable."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..core.errors import STTModelUnavailable, TranscriptionFailed
+from ..core.models import Segment, Transcript
+
+
+@dataclass
+class STTOptions:
+    model: str = "small"          # name (downloaded) or local dir path
+    device: str = "auto"          # auto | cpu | cuda
+    compute_type: str = "int8"
+    language: str = ""            # "" = auto; or "th"/"en"
+    vad: bool = True
+    beam_size: int = 5
+
+
+def resolve_local_model(model: str) -> str:
+    """Local-first model resolution (dev checkout + frozen layout, T501).
+
+    - path ที่มีอยู่จริง → ใช้ตามนั้น
+    - ชื่อโมเดล (เช่น 'small') และมี tools/models/faster-whisper-<name> → ใช้ dir ในเครื่อง
+    - ไม่พบ → คืนค่าเดิม (ให้ faster-whisper ดึงจาก Hub/cache ตามปกติ)
+    """
+    from ..core.paths import resource_root
+
+    p = Path(model)
+    if p.is_dir():
+        return str(p)
+    root = resource_root()
+    local = root / "tools" / "models" / f"faster-whisper-{model}"
+    if local.is_dir():
+        return str(local)
+    return model
+
+
+class WhisperEngine:
+    """Lazy-loads faster-whisper. Not thread-safe: one engine per worker."""
+
+    def __init__(self, options: STTOptions | None = None):
+        self.options = options or STTOptions()
+        self._model = None
+
+    def load(self):
+        if self._model is not None:
+            return self._model
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as e:  # pragma: no cover
+            raise STTModelUnavailable("faster-whisper ไม่ได้ติดตั้ง") from e
+        opts = self.options
+        device = opts.device
+        compute = opts.compute_type
+        if device == "auto":
+            device, compute = "cpu", "int8" if compute == "default" else compute
+        model_path = resolve_local_model(opts.model)
+        try:
+            self._model = WhisperModel(model_path, device=device, compute_type=compute)
+        except Exception as e:
+            raise STTModelUnavailable(f"โหลดโมเดล '{model_path}' ไม่ได้: {e}") from e
+        return self._model
+
+    def transcribe(
+        self,
+        audio_path: str | Path,
+        *,
+        video_id: str,
+        duration_seconds: float,
+        progress_callback=None,
+        cancel_check=None,
+    ) -> Transcript:
+        model = self.load()
+        opts = self.options
+        try:
+            segments_iter, info = model.transcribe(
+                str(audio_path),
+                language=opts.language or None,
+                vad_filter=opts.vad,
+                beam_size=opts.beam_size,
+            )
+        except Exception as e:
+            raise TranscriptionFailed(str(e)) from e
+
+        segs: list[Segment] = []
+        last_progress = 0.0
+        for seg in segments_iter:
+            if cancel_check and cancel_check():
+                # preserve partial artifacts when valid (blueprint 8.2)
+                break
+            segs.append(Segment(id=len(segs), start=round(float(seg.start), 2),
+                                end=round(float(seg.end), 2), text=seg.text.strip()))
+            now = time.time()
+            if progress_callback and now - last_progress > 0.5:
+                frac = min(0.99, float(seg.end) / duration_seconds) if duration_seconds > 0 else 0.0
+                progress_callback(frac)
+                last_progress = now
+
+        language = info.language or opts.language or ""
+        t = Transcript(
+            video_id=video_id,
+            duration_seconds=duration_seconds,
+            language=language,
+            segments=segs,
+        )
+        if segs:
+            t.validate()
+        return t

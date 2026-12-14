@@ -1,0 +1,531 @@
+"""Markdown preview — rendered view + raw editor + toolbar (แทรก/อ่าน).
+
+เครื่องมือตามคำขอผู้ใช้ 2026-12-14:
+- แทรก: code, image (relative path), image Base64, link, collapsible
+  (<details>/<summary>), highlight (==...==), mermaid (แสดงเป็นโค้ด + label
+  เพราะ QTextBrowser เรนเดอร์แผนภาพไม่ได้)
+- อ่าน: ซูมฟอนต์ (A-/A/A+), ค้นหาพร้อมไฮไลต์ทุก match + ก่อนหน้า/ถัดไป
+- renderer ใหม่ `md_to_html()` เป็นฟังก์ชันระดับโมดูล (เทสต์ได้ไม่ต้องมี GUI)
+  รองรับ fenced code block, ==highlight==, <details> allowlist, ภาพ
+  (relative/http/data:image), ลิงก์ http/relative + videomd แบบเดิม
+
+ความปลอดภัย (ต่อตระกูล AC-18 / allowlist):
+- escape HTML ก่อนเสมอ แล้วเปิดเฉพาะ tag allowlist ตรงตัว
+  (<details>/<summary>) — HTML อื่น (เช่น <script>) stays escaped
+- src/href ผ่าน allowlist สคีมี: http(s), relative, data:image/* (เฉพาะภาพ)
+  — videomd/javascript/file/data-อื่น และค่าที่มี quote/ช่องว่าง ถูกปฏิเสธ
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from ..core.config import AppConfig
+
+LINK_RE = re.compile(
+    r"\[▶ ([0-9:?]+) — ([^\]]+)\]\(videomd://open\?id=([A-Za-z0-9_-]{1,80})&(?:amp;)*t=(\d+)\)")
+
+_IMG_DATA_RE = re.compile(r"data:image/(?:png|jpeg|gif|webp);base64,", re.IGNORECASE)
+_ZOOM_STEPS = [9, 10, 11, 12, 14, 16, 18, 20, 24, 28]
+_MAX_B64_BYTES = 10 * 1024 * 1024  # กันไฟล์ .md บวมจนเปิดไม่ไหว
+
+_CODE_STYLE = ("background:#F4F1FA;border-left:3px solid #8E7CC3;"
+               "padding:8px 10px;white-space:pre-wrap")
+
+
+def _escape(text: str) -> str:
+    return (text.replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
+
+
+def _safe_src(src: str, *, image: bool) -> str | None:
+    """src/href ผ่าน allowlist → คืนค่าปลอดภัย; ไม่ใช่ → None.
+
+    อนุญาต: http(s), relative (ไม่มีสคีมี), data:image/* (เฉพาะ image=True)
+    ปฏิเสธ: สคีมีอื่นทั้งหมด (javascript/file/videomd/data-อื่น ฯลฯ — ตรวจด้วย
+    pattern สคีมี RFC ไม่ใช่แค่ '://' เพราะ javascript: ใช้ colon เดียว)
+    และค่าที่มี quote/ช่องว่าง (กัน attribute injection)
+    """
+    s = src.strip()
+    if not s or '"' in s or "'" in s or any(c.isspace() for c in s):
+        return None
+    low = s.lower()
+    if low.startswith(("http://", "https://")):
+        return s
+    if _SCHEME_RE.match(s):
+        # มีสคีมีและไม่ใช่ http(s) → อนุญาตเฉพาะ data:image/* สำหรับภาพ
+        if image and _IMG_DATA_RE.match(low):
+            return s
+        return None
+    return s  # relative path
+
+
+def _inline(esc: str, base_dir: Path | None = None) -> str:
+    """inline markup บนบรรทัดที่ escape แล้ว — ลำดับสำคัญ videomd → ภาพ → ลิงก์.
+
+    base_dir: ถ้าตั้งและ src เป็น relative path + ไฟล์มีจริง → เปลี่ยนเป็น
+    file URL แบบเต็ม (QTextBrowser แสดงภาพจากดิสก์ได้; ย้าย .md ง่าย)
+    """
+
+    def videomd_repl(m):
+        display, title, vid, t = m.groups()
+        return (f'<a href="videomd://open?id={vid}&amp;t={t}" '
+                f'style="color:#7C6BC0;font-weight:bold">▶ {display} — {title}</a>')
+
+    def img_repl(m):
+        alt, src = m.group(1), m.group(2)
+        ok = _safe_src(src, image=True)
+        if ok is None:
+            return m.group(0)
+        if base_dir is not None and not _SCHEME_RE.match(ok):
+            resolved = (base_dir / ok).resolve()
+            if resolved.exists():
+                ok = QtCore.QUrl.fromLocalFile(str(resolved)).toString()
+        return f'<img src="{ok}" alt="{alt}" style="max-width:100%">'
+
+    def link_repl(m):
+        text, url = m.group(1), m.group(2)
+        ok = _safe_src(url, image=False)
+        if ok is None:
+            return m.group(0)
+        return f'<a href="{ok}" style="color:#7C6BC0">{text}</a>'
+
+    esc = LINK_RE.sub(videomd_repl, esc)
+    esc = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", img_repl, esc)
+    esc = re.sub(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)", link_repl, esc)
+    esc = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc)
+    esc = re.sub(r"`([^`]+)`", r"<code>\1</code>", esc)
+    esc = re.sub(r"==([^=]+)==",
+                 r'<mark style="background-color:#FFE9A8">\1</mark>', esc)
+    return esc
+
+
+def _code_block(content: str, lang: str) -> str:
+    if lang.lower() == "mermaid":
+        return (
+            "<div style='border:1px solid #D8CFEA;background:#F7F4FC;"
+            "padding:8px 12px;margin:6px 0'>"
+            "<b style='color:#6B5A96'>แผนภาพ Mermaid</b> "
+            "<span style='color:#8A8194'>(แสดงเป็นโค้ด — ตัวแสดงผลไม่เรนเดอร์แผนภาพ"
+            " กรุณาคัดลอกไปเครื่องมือ Mermaid รองรับ)</span>"
+            f"<pre style='{_CODE_STYLE}'>{content}</pre></div>"
+        )
+    return f"<pre style='{_CODE_STYLE}'>{content}</pre>"
+
+
+def md_to_html(md_text: str, *, font_pt: int = 12,
+               base_dir: Path | None = None) -> str:
+    """Markdown (subset ปลอดภัย) → HTML สำหรับ QTextBrowser.
+
+    รองรับ: heading, bullets, **bold**, `code`, ==highlight==,
+    fenced code block (```lang; mermaid → label + pre), ภาพ ![]() ผ่าน
+    allowlist, ลิงก์ []() ผ่าน allowlist + videomd:// แบบเดิม, <hr> จาก ---,
+    และ HTML allowlist ตรงตัว: <details>/<summary> (+ปิด) — ที่เหลือ escape ทั้งหมด
+
+    base_dir: โฟลเดอร์ของไฟล์ .md ที่แสดง (GUI ตั้งให้) — ภาพ relative ที่
+    มีจริงบนดิสก์จะถูก resolve เป็น file URL เดิมเต็ม
+    """
+    out: list[str] = []
+    in_fence = False
+    fence_lang = ""
+    buf: list[str] = []
+
+    for line in md_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            if in_fence:
+                out.append(_code_block("\n".join(buf), fence_lang))
+                in_fence = False
+                buf = []
+            else:
+                in_fence = True
+                fence_lang = stripped[3:].strip()
+                buf = []
+            continue
+        if in_fence:
+            buf.append(_escape(line))
+            continue
+        if stripped == "---":
+            out.append("<hr>")
+            continue
+        esc = _escape(line)
+        # HTML allowlist — เปิดเฉพาะ tag ตรงตัว (เผื่อผู้ใช้พิมพ์เอง)
+        esc = esc.replace("&lt;details&gt;", "<details>")
+        esc = esc.replace("&lt;/details&gt;", "</details>")
+        esc = esc.replace("&lt;summary&gt;", "<summary>")
+        esc = esc.replace("&lt;/summary&gt;", "</summary>")
+        esc = _inline(esc, base_dir)
+        if esc.startswith("### "):
+            esc = "<h3>" + esc[4:] + "</h3>"
+        elif esc.startswith("## "):
+            esc = "<h2>" + esc[3:] + "</h2>"
+        elif esc.startswith("# "):
+            esc = "<h1>" + esc[2:] + "</h1>"
+        elif esc.startswith("- "):
+            esc = "&bull; " + esc[2:]
+        out.append(esc)
+    if in_fence:  # fence ไม่ปิด — ปิดให้ (แสดงเป็นโค้ด)
+        out.append(_code_block("\n".join(buf), fence_lang))
+
+    body = "<br>".join(out)
+    return ("<html><body style=\"font-family:'Leelawadee UI','Tahoma',sans-serif;"
+            f"font-size:{font_pt}pt;color:#3F3654\">{body}</body></html>")
+
+
+# --- PART2: PreviewPage UI ---
+
+
+class PreviewPage(QtWidgets.QWidget):
+    def __init__(self, cfg: AppConfig):
+        super().__init__()
+        self.cfg = cfg
+        self.current_path: Path | None = None
+        self._dirty = False
+        self._loading = False
+        self._zoom_i = _ZOOM_STEPS.index(12)
+        self._find_hits: list[tuple[int, int]] = []
+        self._find_i = -1
+
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(10)
+        top = QtWidgets.QHBoxLayout()
+        self.lbl = QtWidgets.QLabel("เลือกไฟล์ Markdown จากหน้า Queue หรือเปิดเอง")
+        self.lbl.setObjectName("hint")
+        btn_open = QtWidgets.QPushButton("เปิดไฟล์ .md…")
+        btn_save = QtWidgets.QPushButton("บันทึก (ยืนยันการเขียนทับ)")
+        btn_save.setObjectName("primary")
+        top.addWidget(self.lbl, 1)
+        top.addWidget(btn_open)
+        top.addWidget(btn_save)
+        lay.addLayout(top)
+
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        splitter.setHandleWidth(10)
+
+        # pane ซ้าย: อ่าน — เครื่องมืออ่าน (ซูม/ค้นหา) อยู่เหนือเฟรมอ่านข้างเดียวกัน
+        view_pane = QtWidgets.QFrame()
+        view_pane.setObjectName("paneCard")
+        vp = QtWidgets.QVBoxLayout(view_pane)
+        vp.setContentsMargins(14, 12, 14, 14)
+        vp.setSpacing(8)
+        self.title_view = QtWidgets.QLabel("อ่าน (Preview)")
+        self.title_view.setObjectName("paneTitle")
+        vp.addWidget(self.title_view)
+        vp.addLayout(self._build_view_tools())
+        self.view = QtWidgets.QTextBrowser()
+        self.view.setOpenExternalLinks(False)
+        self.view.anchorClicked.connect(self._on_link)
+        vp.addWidget(self.view, 1)
+        splitter.addWidget(view_pane)
+
+        # pane ขวา: แก้ไข — เครื่องมือแทรกอยู่เหนือเฟรมแก้ไขข้างเดียวกัน
+        edit_pane = QtWidgets.QFrame()
+        edit_pane.setObjectName("paneCard")
+        ep = QtWidgets.QVBoxLayout(edit_pane)
+        ep.setContentsMargins(14, 12, 14, 14)
+        ep.setSpacing(8)
+        self.title_edit = QtWidgets.QLabel("แก้ไข (Markdown)")
+        self.title_edit.setObjectName("paneTitle")
+        ep.addWidget(self.title_edit)
+        ep.addLayout(self._build_insert_tools())
+        self.editor = QtWidgets.QPlainTextEdit()
+        self.editor.setPlaceholderText("แก้ไข Markdown ได้ตรงนี้ — preview อัปเดตอัตโนมัติ (บันทึกมี dialog ยืนยันก่อนเขียนทับ)")
+        ep.addWidget(self.editor, 1)
+        splitter.addWidget(edit_pane)
+        splitter.setSizes([1, 1])
+        lay.addWidget(splitter, 1)
+
+        btn_open.clicked.connect(self._choose_file)
+        btn_save.clicked.connect(self._save)
+        # live preview (debounce 300ms) — ไม่ render ทุก keystroke
+        self._render_timer = QtCore.QTimer(self)
+        self._render_timer.setSingleShot(True)
+        self._render_timer.setInterval(300)
+        self._render_timer.timeout.connect(
+            lambda: self._render(self.editor.toPlainText()))
+        self.editor.textChanged.connect(self._on_text_changed)
+
+    def _toolbtn(self, text: str, tip: str) -> QtWidgets.QPushButton:
+        b = QtWidgets.QPushButton(text)
+        b.setObjectName("toolbtn")
+        b.setToolTip(tip)
+        return b
+
+    def _build_insert_tools(self):
+        """แถวเครื่องมือแทรก — อยู่เหนือเฟรมแก้ไข (ข้างเดียวกัน)."""
+        bar = QtWidgets.QHBoxLayout()
+        bar.setSpacing(6)
+        self.btn_ins_code = self._toolbtn("Code", "แทรก code block (``` ... ```)")
+        self.btn_ins_image = self._toolbtn("Image", "แทรกภาพจากไฟล์ (relative path)")
+        self.btn_ins_b64 = self._toolbtn("Image Base64", "ฝังภาพลงไฟล์ .md โดยตรง (data URI, bound 10 MB)")
+        self.btn_ins_link = self._toolbtn("Link", "แทรกลิงก์ [ข้อความ](URL)")
+        self.btn_ins_details = self._toolbtn("Collapsible", "แทรกบล็อกย่อ-ขยาย <details>/<summary>")
+        self.btn_ins_highlight = self._toolbtn("Highlight", "ไฮไลต์ข้อความ ==...==")
+        self.btn_ins_mermaid = self._toolbtn("Mermaid", "แทรกแผนภาพ mermaid (แสดงเป็นโค้ด)")
+        for b in (self.btn_ins_code, self.btn_ins_image, self.btn_ins_b64,
+                  self.btn_ins_link, self.btn_ins_details, self.btn_ins_highlight,
+                  self.btn_ins_mermaid):
+            bar.addWidget(b)
+        bar.addStretch(1)
+        self.btn_ins_code.clicked.connect(lambda: self._insert_snippet("```\n", "\n```\n", "โค้ด"))
+        self.btn_ins_image.clicked.connect(self._insert_image)
+        self.btn_ins_b64.clicked.connect(self._insert_image_base64)
+        self.btn_ins_link.clicked.connect(self._insert_link)
+        self.btn_ins_details.clicked.connect(lambda: self._insert_snippet(
+            "<details>\n<summary>คลิกเพื่อดูรายละเอียด</summary>\n\n",
+            "\n\n</details>", "เนื้อหาในนี้ซ่อนไว้"))
+        self.btn_ins_highlight.clicked.connect(
+            lambda: self._insert_snippet("==", "==", "ข้อความ"))
+        self.btn_ins_mermaid.clicked.connect(lambda: self._insert_snippet(
+            "```mermaid\n", "\n```\n",
+            "graph TD;\n    A[เริ่ม] --> B{จุดตัดสินใจ};\n    B -->|ผ่าน| C[จบ];"))
+        return bar
+
+    def _build_view_tools(self):
+        """แถวเครื่องมืออ่าน — อยู่เหนือเฟรมอ่าน (ข้างเดียวกัน): ซูม + ค้นหา."""
+        bar = QtWidgets.QHBoxLayout()
+        bar.setSpacing(6)
+        self.btn_zoom_out = self._toolbtn("A-", "ลดขนาดตัวอักษร")
+        self.btn_zoom_reset = self._toolbtn("A", "ขนาดตัวอักษรปกติ (12pt)")
+        self.btn_zoom_in = self._toolbtn("A+", "เพิ่มขนาดตัวอักษร")
+        for b in (self.btn_zoom_out, self.btn_zoom_reset, self.btn_zoom_in):
+            bar.addWidget(b)
+        self.btn_zoom_out.clicked.connect(lambda: self._zoom(-1))
+        self.btn_zoom_in.clicked.connect(lambda: self._zoom(+1))
+        self.btn_zoom_reset.clicked.connect(self._zoom_reset)
+        self.search_edit = QtWidgets.QLineEdit()
+        self.search_edit.setPlaceholderText("ค้นหาในเอกสาร… (ไฮไลต์ทุกจุด)")
+        self.search_edit.setObjectName("searchEdit")
+        self.btn_find_prev = self._toolbtn("ก่อนหน้า", "ผลค้นหาก่อนหน้า")
+        self.btn_find_next = self._toolbtn("ถัดไป", "ผลค้นหาถัดไป")
+        self.find_label = QtWidgets.QLabel("")
+        self.find_label.setObjectName("hint")
+        bar.addWidget(self.search_edit, 1)
+        bar.addWidget(self.btn_find_prev)
+        bar.addWidget(self.btn_find_next)
+        bar.addWidget(self.find_label)
+        self.search_edit.textChanged.connect(self._search_changed)
+        self.btn_find_next.clicked.connect(self._find_next)
+        self.btn_find_prev.clicked.connect(self._find_prev)
+        return bar
+
+    # --- PART3: methods ---
+
+    def load_file(self, path: str):
+        p = Path(path)
+        if not p.exists():
+            QtWidgets.QMessageBox.warning(self, "Preview", f"ไม่พบไฟล์: {p}")
+            return
+        text = p.read_text(encoding="utf-8")
+        self.current_path = p
+        self._loading = True
+        self.editor.setPlainText(text)
+        self._loading = False
+        self._dirty = False
+        self.title_edit.setText("แก้ไข (Markdown)")
+        self.lbl.setText(str(p))
+        self._render(text)
+
+    def _render(self, md_text: str):
+        # base_dir = โฟลเดอร์ของ .md ที่เปิด → ภาพ relative resolve เป็น file URL
+        base = self.current_path.parent if self.current_path else None
+        self.view.setHtml(md_to_html(md_text, font_pt=_ZOOM_STEPS[self._zoom_i],
+                                     base_dir=base))
+
+    def _on_text_changed(self):
+        if self._loading:
+            return  # โหลดจากไฟล์ — ไม่ใช่การแก้ไขของผู้ใช้
+        self._dirty = True
+        self.title_edit.setText("แก้ไข (Markdown) — ยังไม่ได้บันทึก")
+        self._render_timer.start()
+
+    def _on_link(self, url):
+        from ..player.open_url import handle_open_url
+
+        uri = url.toString()
+        rc = handle_open_url(uri, self.cfg, gui=True)
+        if rc != 0:
+            QtWidgets.QMessageBox.warning(self, "เปิดวิดีโอ", f"เปิดไม่สำเร็จ (code {rc})")
+
+    def _choose_file(self):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(self, "เปิด Markdown", "", "Markdown (*.md)")
+        if f:
+            self.load_file(f)
+
+    # --- แทรกเครื่องมือ (insert snippets ที่ตำแหน่งเคอร์เซอร์ใน editor) ---
+    def _insert_snippet(self, before: str, after: str, placeholder: str = ""):
+        """แทรก snippet; ถ้ามีข้อความถูกเลือก → ห่อด้วย snippet;
+        ถ้าไม่มี →แทรก placeholder แล้วเลือกไว้ให้พิมพ์ทับได้เลย."""
+        cur = self.editor.textCursor()
+        sel = cur.selectedText().replace("\u2029", "\n")
+        content = sel if sel else placeholder
+        start = cur.position()
+        cur.insertText(before + content + after)
+        if placeholder and not sel:
+            sel_start = start + len(before)
+            c2 = self.editor.textCursor()
+            c2.setPosition(sel_start)
+            c2.setPosition(sel_start + len(placeholder),
+                          QtGui.QTextCursor.MoveMode.KeepAnchor)
+            self.editor.setTextCursor(c2)
+        self.editor.setFocus()
+
+    def _insert_image(self):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "เลือกไฟล์ภาพ", "", "Image (*.png *.jpg *.jpeg *.gif *.webp)")
+        if not f:
+            return
+        p = Path(f)
+        ref = self._relative_ref(p)
+        cur = self.editor.textCursor()
+        cur.insertText(f"![{p.stem}]({ref})")
+        self.editor.setFocus()
+
+    def _relative_ref(self, p: Path) -> str:
+        """relative path เทียบกับโฟลเดอร์ของ .md ที่เปิดอยู่ (ถ้าคำนวณได้)."""
+        import os
+        try:
+            base = self.current_path.parent if self.current_path else Path.cwd()
+            rel = os.path.relpath(p, base)
+            return Path(rel).as_posix()
+        except (ValueError, OSError):
+            return p.as_posix()
+
+    def _insert_image_base64(self):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "เลือกไฟล์ภาพ (embed Base64)", "", "Image (*.png *.jpg *.jpeg *.gif *.webp)")
+        if not f:
+            return
+        p = Path(f)
+        try:
+            size = p.stat().st_size
+        except OSError:
+            return
+        if size > _MAX_B64_BYTES:
+            QtWidgets.QMessageBox.warning(
+                self, "Image Base64",
+                f"ไฟล์ใหญ่เกิน {(_MAX_B64_BYTES // (1024 * 1024))} MB — "
+                "ไฟล์ .md จะใหญ่เกินไป กรุณาย่อภาพก่อน")
+            return
+        import base64
+
+        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                ".gif": "image/gif", ".webp": "image/webp"}.get(p.suffix.lower())
+        if mime is None:
+            QtWidgets.QMessageBox.warning(self, "Image Base64", "ชนิดไฟล์ไม่รองรับ")
+            return
+        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        cur = self.editor.textCursor()
+        cur.insertText(f"![{p.stem}](data:{mime};base64,{b64})")
+        self.editor.setFocus()
+
+    def _insert_link(self):
+        url, ok = QtWidgets.QInputDialog.getText(self, "แทรกลิงก์", "URL:")
+        if not ok or not url.strip():
+            return
+        label, ok2 = QtWidgets.QInputDialog.getText(
+            self, "แทรกลิงก์", "ข้อความที่แสดง (ว่าง = ใช้ URL):", url.strip())
+        if not ok2:
+            return
+        text = label.strip() or url.strip()
+        self._insert_snippet(f"[{text}](", ")")
+
+    # --- เครื่องมืออ่าน: ซูมฟอนต์ ---
+    def _zoom(self, delta: int):
+        self._zoom_i = max(0, min(len(_ZOOM_STEPS) - 1, self._zoom_i + delta))
+        self._render(self.editor.toPlainText())
+
+    def _zoom_reset(self):
+        self._zoom_i = _ZOOM_STEPS.index(12)
+        self._render(self.editor.toPlainText())
+
+    # --- เครื่องมืออ่าน: ค้นหา (ไฮไลต์ทุก match + ก่อนหน้า/ถัดไป) ---
+    def _search_changed(self):
+        self._find_hits = []
+        self.view.setExtraSelections([])
+        needle = self.search_edit.text()
+        if not needle:
+            self.find_label.setText("")
+            return
+        plain = self.view.toPlainText()
+        low = plain.lower()
+        n = needle.lower()
+        idx = low.find(n)
+        while idx != -1 and len(self._find_hits) < 2000:
+            self._find_hits.append((idx, idx + len(n)))
+            idx = low.find(n, idx + 1)
+        extra = []
+        for s, e in self._find_hits:
+            sel = QtWidgets.QTextEdit.ExtraSelection()
+            fmt = QtGui.QTextCharFormat()
+            fmt.setBackground(QtGui.QColor("#FFE08A"))
+            sel.format = fmt
+            c = QtGui.QTextCursor(self.view.document())
+            c.setPosition(s)
+            c.setPosition(e, QtGui.QTextCursor.MoveMode.KeepAnchor)
+            sel.cursor = c
+            extra.append(sel)
+        self.view.setExtraSelections(extra)
+        self._find_i = 0 if extra else -1
+        if extra:
+            self._goto_hit(0)
+        self._update_find_label()
+
+    def _update_find_label(self):
+        needle = self.search_edit.text()
+        if not needle:
+            self.find_label.setText("")
+        elif not self._find_hits:
+            self.find_label.setText("ไม่พบ")
+        else:
+            self.find_label.setText(f"{self._find_i + 1}/{len(self._find_hits)}")
+
+    def _goto_hit(self, i: int):
+        s, e = self._find_hits[i]
+        c = QtGui.QTextCursor(self.view.document())
+        c.setPosition(s)
+        c.setPosition(e, QtGui.QTextCursor.MoveMode.KeepAnchor)
+        self.view.setTextCursor(c)
+        self.view.ensureCursorVisible()
+        self._update_find_label()
+
+    def _find_next(self):
+        if not self._find_hits:
+            return
+        self._find_i = (self._find_i + 1) % len(self._find_hits)
+        self._goto_hit(self._find_i)
+
+    def _find_prev(self):
+        if not self._find_hits:
+            return
+        self._find_i = (self._find_i - 1) % len(self._find_hits)
+        self._goto_hit(self._find_i)
+
+    # --- บันทึก ---
+    def _save(self):
+        if not self.current_path:
+            return
+        if self._dirty:
+            rc = QtWidgets.QMessageBox.question(
+                self, "บันทึก", f"เขียนทับไฟล์เดิม?\n{self.current_path}\n"
+                "(AC-18: ไม่เขียนทับเงียบๆ — ต้องยืนยัน)")
+            if rc != QtWidgets.QMessageBox.Yes:
+                return
+        import os
+        import tempfile
+
+        fd, tmp = tempfile.mkstemp(dir=str(self.current_path.parent), suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(self.editor.toPlainText())
+        os.replace(tmp, self.current_path)
+        self._dirty = False
+        self.title_edit.setText("แก้ไข (Markdown)")
+        self.lbl.setText(f"บันทึกแล้ว: {self.current_path}")
+
+

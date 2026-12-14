@@ -1,0 +1,160 @@
+"""Open WebUI provider tests using respx mocks (deterministic, no network). AC-08/09/10."""
+from __future__ import annotations
+
+import httpx
+import pytest
+import respx
+
+from app.core.config import ProviderConfig
+from app.core.errors import (
+    ProviderAuthError,
+    ProviderConfigError,
+    ProviderRateLimited,
+    ProviderServerError,
+    ProviderTimeout,
+    ProviderUnreachable,
+    ResponseFormatError,
+)
+from app.providers.openwebui import OpenWebUIProvider
+
+
+def make_cfg(**kw):
+    base = dict(
+        provider_id="openwebui",
+        base_url="https://owui.test",
+        model_id="llama3",
+        timeout_seconds=5,
+        max_retries=0,
+    )
+    base.update(kw)
+    return ProviderConfig(**base)
+
+
+@pytest.fixture(autouse=True)
+def _no_key(monkeypatch):
+    monkeypatch.setattr("app.storage.secrets.get_api_key", lambda pid: "")
+
+
+def test_health_check_ok():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(200, json={"data": []})
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        assert asyncio.run(p.health_check()) is True
+
+
+def test_list_models():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(
+            200, json={"data": [{"id": "gpt-oss"}, {"id": "qwen3"}]}
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        models = asyncio.run(p.list_models())
+        assert models == ["gpt-oss", "qwen3"]
+
+
+def test_generate_success():
+    with respx.mock:
+        route = respx.post("https://owui.test/api/chat/completions").respond(
+            200, json={"choices": [{"message": {"content": "สรุปทดสอบ"}}]}
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        out = asyncio.run(p.generate("llama3", [{"role": "user", "content": "hi"}]))
+        assert out == "สรุปทดสอบ"
+        assert route.called
+
+
+def test_api_prefix():
+    with respx.mock:
+        respx.get("https://owui.test/open-webui/api/models").respond(200, json={"data": []})
+        p = OpenWebUIProvider(make_cfg(api_prefix="/open-webui"))
+        import asyncio
+
+        assert asyncio.run(p.health_check()) is True
+
+
+def test_auth_error_401_not_retried():
+    with respx.mock:
+        route = respx.get("https://owui.test/api/models").respond(401)
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with pytest.raises(ProviderAuthError):
+            asyncio.run(p.list_models())
+        assert route.call_count == 1  # no retry on auth failure
+
+
+def test_rate_limit_429_retryable():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(429)
+        p = OpenWebUIProvider(make_cfg(max_retries=1))
+        import asyncio
+
+        with pytest.raises(ProviderRateLimited):
+            asyncio.run(p.list_models())
+
+
+def test_server_error_500():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(503)
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with pytest.raises(ProviderServerError):
+            asyncio.run(p.list_models())
+
+
+def test_timeout_retryable():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(side_effect=httpx.ConnectTimeout("t"))
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with pytest.raises(ProviderTimeout):
+            asyncio.run(p.list_models())
+
+
+def test_unreachable_no_cloud_fallback():
+    # AC-10: Open WebUI ล้ม -> ต้อง raise, ห้าม fallback เอง
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(side_effect=httpx.ConnectError("down"))
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with pytest.raises(ProviderUnreachable):
+            asyncio.run(p.list_models())
+
+
+def test_malformed_response():
+    with respx.mock:
+        respx.post("https://owui.test/api/chat/completions").respond(200, json={"unexpected": 1})
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with pytest.raises(ResponseFormatError):
+            asyncio.run(p.generate("llama3", [{"role": "user", "content": "x"}]))
+
+
+def test_insecure_http_requires_optin():
+    cfg = make_cfg(base_url="http://owui.test")
+    with pytest.raises(ProviderConfigError):
+        OpenWebUIProvider(cfg)
+    cfg2 = make_cfg(base_url="http://owui.test", allow_insecure_http=True)
+    p = OpenWebUIProvider(cfg2)  # should not raise
+    assert p is not None
+
+
+def test_bearer_header_sent_when_key_present(monkeypatch):
+    monkeypatch.setattr("app.storage.secrets.get_api_key", lambda pid: "SECRET")
+    with respx.mock:
+        route = respx.get("https://owui.test/api/models").respond(200, json={"data": []})
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        asyncio.run(p.health_check())
+        assert route.calls[0].request.headers.get("authorization") == "Bearer SECRET"

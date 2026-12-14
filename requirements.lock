@@ -1,0 +1,35 @@
+# VideoToMarkdownAI — locked environment (generated 2026-12-11, verified on this machine)
+# Interpreter: Python 3.13.3 — venv `.venv` created with --system-site-packages
+# Provisioning: scripts/fetch_deps.ps1 (wheels via PowerShell/Schannel; Python TLS to PyPI is
+#               blocked on this network — WinError 10054 — see TASK_STATUS.md)
+# Direct runtime deps (pyproject [project.dependencies]) resolved:
+httpx==0.28.1
+httpcore==1.0.9
+h11==0.16.0
+jinja2==3.1.6
+pyyaml==6.0.3
+jsonschema==4.25.0
+keyring==25.7.0
+faster-whisper==1.2.1
+PySide6-Essentials==6.12.1
+# Key transitive/runtime-adjacent pins actually present in the venv:
+ctranslate2==4.6.3
+numpy==2.3.1
+onnxruntime==1.23.2
+tokenizers==0.22.2
+av==16.1.0
+shiboken6==6.12.1
+anyio==4.12.1
+sniffio==1.3.1
+certifi==2026.2.25
+idna==3.10
+# Dev/test deps (pyproject [project.optional-dependencies].dev):
+pytest==9.2.0
+pytest-qt==4.5.0
+pytest-asyncio==1.5.0
+respx==0.23.1
+ruff==0.17.7
+# Non-Python components (provisioned separately, gitignored under tools/):
+#   FFmpeg 7.1 full build (BtbN, GPL) — tools/ffmpeg/bin/{ffmpeg,ffprobe}.exe  (scripts/fetch_binaries.ps1)
+#   faster-whisper "small" CTranslate2 model — tools/models/faster-whisper-small/ (scripts/fetch_deps.ps1)
+#   System ffmpeg/ffprobe on PATH is used as fallback if tools/ is absent.

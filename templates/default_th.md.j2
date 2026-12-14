@@ -1,0 +1,117 @@
+---
+{{ frontmatter_yaml }}
+---
+
+# {{ title }}
+
+> สรุปจากวิดีโอโดย AI — อ้างอิง timestamp เปิดวิดีโอได้; เนื้อหาที่ต้องตรวจสอบถูกทำเครื่องหมาย `[ต้องตรวจสอบจากวิดีโอ]`
+
+## สรุปภาพรวม
+
+{{ overview }}
+
+## สิ่งที่จะได้เรียนรู้
+
+{% for t in takeaways %}
+- {{ t }}
+{% endfor %}
+
+## เนื้อหาตามช่วงเวลา
+
+{% for ch in chapters %}
+### [▶ {{ ch.time_display }} — {{ ch.title }}]({{ ch.link }})
+<!-- source segments: {{ ch.start_segment_id }}-{{ ch.end_segment_id }} -->
+
+{{ ch.summary }}
+
+{% if ch.key_points %}
+ประเด็นสำคัญ:
+
+{% for kp in ch.key_points %}
+- {{ kp }}
+{% endfor %}
+
+{% endif %}
+{% if ch.examples %}
+ตัวอย่าง/ขั้นตอนที่กล่าวถึง:
+
+{% for ex in ch.examples %}
+- {{ ex }}
+{% endfor %}
+
+{% endif %}
+{% if ch.uncertainty %}
+ประเด็นที่ต้องตรวจสอบ:
+
+{% for u in ch.uncertainty %}
+- {{ u }}
+{% endfor %}
+
+{% endif %}
+{% if ch.evidence %}
+ภาพจากวิดีโอ (evidence):
+
+{% for ev in ch.evidence %}
+{% if ev.ref %}
+![เฟรมเวลา {{ ev.time_display }}]({{ ev.ref }}) — {{ ev.description }}{% if ev.needs_review %} {{ ev.marker }}{% endif %}
+
+{% else %}
+- [เฟรมเวลา {{ ev.time_display }}] — ภาพแนบไม่พร้อม {{ ev.description }}{% if ev.needs_review %} {{ ev.marker }}{% endif %}
+
+{% endif %}
+{% endfor %}
+{% endif %}
+{% endfor %}
+
+## สรุปสิ่งสำคัญ
+
+{% for t in takeaways %}
+- {{ t }}
+{% endfor %}
+
+{% if glossary %}
+## ศัพท์สำคัญ
+
+{% for g in glossary %}
+- **{{ g.term }}** — {{ g.definition }}
+{% endfor %}
+
+{% endif %}
+{% if review_questions %}
+## คำถามทบทวน (ก่อนกดดูซ้ำ)
+
+{% for q in review_questions %}
+- {{ q }}
+{% endfor %}
+
+{% endif %}
+{% if unmatched_frames %}
+## ภาพเฟรมที่ไม่ผูกกับบทใด (ควรตรวจสอบ)
+
+เฟรมต่อไปนี้อาจถูกตัดมาจากช่วงเวลาที่ไม่มีบทรองรับ — ตรวจว่าเนื้อหาเกี่ยวกับเรื่องใด:
+
+{% for ev in unmatched_frames %}
+{% if ev.ref %}
+![เฟรมเวลา {{ ev.time_display }}]({{ ev.ref }}) — {{ ev.description }}{% if ev.needs_review %} {{ ev.marker }}{% endif %}
+
+{% else %}
+- [เฟรมเวลา {{ ev.time_display }}] — ภาพแนบไม่พร้อม {{ ev.description }}{% if ev.needs_review %} {{ ev.marker }}{% endif %}
+
+{% endif %}
+{% endfor %}
+{% endif %}
+## ข้อจำกัดและประเด็นที่ควรตรวจสอบ
+
+{% if limitations %}
+{% for l in limitations %}
+- {{ l }}
+{% endfor %}
+{% else %}
+- ไม่พบข้อจำกัดที่ระบุ
+{% endif %}
+{% if warnings %}
+- ข้อควรระวังจากการประมวลผล: {{ warnings | join("; ") }}
+{% endif %}
+
+---
+*สร้างโดย Video to Markdown AI — source_video_id: `{{ frontmatter.source_video_id }}`, provider: `{{ frontmatter.summary_provider }}`{% if frontmatter.summary_model %}, model: `{{ frontmatter.summary_model }}`{% endif %}, generated: `{{ frontmatter.generated_at }}`*

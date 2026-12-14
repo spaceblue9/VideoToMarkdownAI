@@ -1,0 +1,236 @@
+# Video to Markdown AI
+
+แปลงวิดีโอ MP4 เป็นไฟล์ Markdown สรุปภาษาไทย พร้อมลิงก์ `videomd://` ที่คลิกแล้วเปิดวิดีโอที่ timestamp ที่กล่าวถึง — ถอดเสียงด้วย faster-whisper **ในเครื่อง** (local-first) และสรุปด้วย AI ผ่าน provider ที่ผู้ใช้กำหนด (Open WebUI / Ollama / LM Studio / OpenRouter)
+
+> เอกสารนี้เขียนเพื่อ: (ก) มนุษย์อ่านเพื่อเข้าใจภาพรวม (ข) **AI/developer อ่านเพื่อเรียนรู้ระบบและแก้ไขต่อยอดได้ทันที** — ส่วน "สำหรับ AI" ด้านล่างคือแผนที่อ่านโค้ด + convention ที่ห้ามละเมิด + prompt template สำหรับสั่งงาน
+
+สถานะ: v0.1.0 — build เป็น Windows exe ได้แล้วและติดตั้งใช้งานจริง (field-verified) | ดู `TASK_STATUS.md` (สถานะทุก task) และ `docs/TEST_REPORT.md` (หลักฐานทดสอบจริง: **331 passed + 4 skipped**)
+
+---
+
+## 1. ความสามารถหลัก
+
+- นำเข้าวิดีโอ MP4 (ไฟล์เดี่ยว/หลายไฟล์/โฟลเดอร์) พร้อมตรวจ duplicate
+- ถอดเสียง (STT) ด้วย faster-whisper `small` (CPU int8) — เสียง/ไฟล์วิดีโอไม่ออกนอกเครื่อง
+- สตรีมเสียงเป็นช่วง + VAD (Silero) → transcript แบบ timestamp ต่อ segment
+- สรุปเป็นภาษาไทย: ภาพรวม + บท (chapters) + ศัพท์สำคัญ — validator ปฏิเสธ timestamp/segment id ที่โมเดล "แต่งขึ้นเอง"
+- Export เป็น Markdown (UTF-8, YAML frontmatter, **atomic write** — ไม่เขียนทับเงียบๆ)
+- ลิงก์ `videomd://open?id=<video_id>&t=<seconds>` ในไฟล์ .md เปิดวิดีโอใน mpv/VLC ที่เวลาจริงของ segment
+- ลงทะเบียน protocol handler `videomd://` ระดับ HKCU (ไม่ต้องใช้ admin)
+- Queue แบบ background worker: progress %, cancel/retry, ปุ่มถูกล็อกขณะรัน, ลบงานได้ (confirm dialog + ไม่แตะไฟล์วิดีโอต้นฉบับ)
+- หน้า Completed: เครื่องมือแก้ไข Markdown (Code/Image/Image Base64/Link/Collapsible/Highlight/Mermaid) + เครื่องมืออ่าน (ซูมฟอนต์, ค้นหาพร้อมไฮไลต์ทุก match) + live preview + save แบบยืนยัน (AC-18)
+- API keys เก็บใน **Windows Credential Manager เท่านั้น** — ไม่อยู่ใน config/log/DB/ไฟล์ .md โดยเด็ดขาด
+
+## 2. Requirements
+
+| รายการ | รายละเอียด |
+|---|---|
+| OS | Windows 10/11 x64 (พัฒนา/ทดสอบบน Windows, PowerShell 5.1+) |
+| Python (dev) | 3.11+ (ทดสอบจริงบน 3.13.3) |
+| Runtime (exe) | ไม่มี — build เป็น onefolder exe พร้อมทุกอย่างใน `_internal/` |
+| FFmpeg/ffprobe | bundle มากับ exe (`tools/ffmpeg/bin/`) — ลิขสิทธิ์ GPL ของ BtbN build → ต้องเสนอ source code เมื่อ distribute |
+| STT model | faster-whisper `small` (~463.7 MB, 4 ไฟล์) — ไม่ bundle ใน build ปกติ (flag `-IncludeModel`) → ต้อง copy เข้า `_internal/tools/models/` หลัง install |
+| AI provider | Open WebUI (ที่ field-verify: `https://172.29.84.14`, model `vllm/Qwen/Qwen4-35B-A3B-FP8`, self-signed CA `certs/openwebui_local_ca.pem`) หรือ Ollama/LM Studio (local) หรือ OpenRouter (cloud — opt-in ชัดเจน) |
+| Video player | mpv (`C:\Program Files\MPV Player\mpv.exe`) หรือ VLC — ใช้เปิด videomd:// deep link |
+| Python deps | `httpx jinja2 pyyaml jsonschema keyring faster-whisper PySide6-Essentials` (dev: `pytest pytest-qt pytest-asyncio respx ruff`) — ดู `pyproject.toml` |
+
+## 3. ติดตั้งและรัน
+
+### 3.1 End user (exe ที่ติดตั้งแล้ว)
+
+```powershell
+# ติดตั้ง (install.ps1 ต้องปิด app ก่อน)
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+# → C:\Users\<user>\AppData\Local\Programs\VideoToMarkdownAI\VideoToMarkdownAI.exe
+
+# หลัง reinstall ต้อง copy STT model (build ปกติไม่ bundle):
+$dst = "$env:LOCALAPPDATA\Programs\VideoToMarkdownAI\_internal\tools\models\faster-whisper-small"
+New-Item -ItemType Directory -Path $dst -Force | Out-Null
+Copy-Item "tools\models\faster-whisper-small\*" $dst -Recurse -Force
+
+# ตรวจสุขภาพ exe (rc=0 = PASS):
+& "$env:LOCALAPPDATA\Programs\VideoToMarkdownAI\VideoToMarkdownAI.exe" --selftest
+```
+
+### 3.2 Developer (dev checkout)
+
+```powershell
+py -3 -m venv .venv --system-site-packages   # reuse faster-whisper จาก system Python
+.\.venv\Scripts\Activate.ps1
+.\scripts\fetch_deps.ps1      # เครือข่ายนี้ block Python TLS → ดึง wheels ผ่าน PowerShell
+.\scripts\fetch_binaries.ps1  # ffmpeg/ffprobe BtbN
+pip install --no-index --find-links .deps_cache -e ".[dev]"
+
+python -m app.main            # GUI (first-run wizard ถ้ายังไม่มี config)
+python -m app.main --cli "D:\videos\lecture.mp4" --output-dir "D:\out"  # headless
+python -m app.main --register-protocol      # ลงทะเบียน videomd:// (HKCU)
+python -m app.main --selftest               # ตรวจ import chain + bundled resources
+python -m app.main --open-url "videomd://open?id=...&t=..."  # protocol handler
+```
+
+### 3.3 คำสั่งที่บังคับใช้หลังทุกการแก้ไข
+
+```powershell
+$env:PYTHONIOENCODING='utf-8'
+.\.venv\Scripts\python -m pytest                          # ห้ามใส่ -q ซ้ำ (pyproject มี addopts="-q" อยู่แล้ว)
+.\.venv\Scripts\python -m ruff check app scripts tests entry_videomd.py
+.\.venv\Scripts\python scripts\check_encoding.py          # exit 0 บังคับ — กัน CJK/Cyrillic/Greek หลุด
+```
+
+Build + ship (ลำดับสำคัญ — ผู้ใช้รัน exe ที่ติดตั้ง ไม่ใช่อายะจาก repo):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1   # dist\ → selftest PASS
+# ปิด app ก่อน: Get-Process VideoToMarkdownAI | Stop-Process -Force
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+# copy STT model (ดู 3.1) → selftest ของ exe ที่ติดตั้ง → relaunch → ตรวจ Responding=True
+```
+
+## 4. Architecture
+
+### 4.1 Data flow (pipeline หลัก)
+
+```
+MP4 ──ffprobe──> metadata (duration, streams)
+  └─ffmpeg──> PCM 16kHz mono wav ──faster-whisper (VAD split)──> segments[{start,end,text}]
+      └─chunker──> chunks ──provider (Open WebUI chat/completions)──> JSON (สรุปภาษาไทย)
+          └─validator──> ปฏิเสธ timestamp/segment id ที่ไม่ match segment จริง
+              └─jinja2 template (templates/default_th.md.j2)──> Markdown + videomd:// links
+                  └─atomic write (mkstemp + os.replace)──> output\<name>-<id>.md
+```
+
+ทุกขั้น progress กลับเข้า QueueWorker → ส่ง signal ไป GUI thread (bridge ผ่าน QObject Signal — ห้ามแตะ widget จาก worker thread โดยตรง: ดู bug #31)
+
+### 4.2 Module map
+
+```
+app/
+  core/           config.py (AppConfig), models.py, errors.py (AppError),
+                  pipeline.py (run_pipeline — orchestrator), queue_worker.py
+  media/          ffprobe.py, ffmpeg extraction (subprocess — isolation เพราะ GPL)
+  transcription/  faster-whisper engine (VAD asset silero_vad_v6.onnx ต้อง bundle)
+  summarization/  chunker, prompts, summarizer, validators
+  providers/      base, openwebui, ollama, lmstudio, openrouter, mock (test/CI only —
+                  GUI reject mock; CLI ใช้เมื่อ cfg.provider.provider_id == "mock")
+                  manager.py → create_provider(cfg.provider)
+  storage/        db.py (SQLite), job_delete.py, secrets (keyring → Credential Manager)
+  export/         markdown renderer, link builder (videomd://), atomic write
+  player/         open_url.py (allowlist parser), installer_registration.py (HKCU),
+                  mpv/VLC adapter
+  ui/             theme.py (pastel QSS — สีทั้งหมดนิยามที่เดียว), main_window.py
+                  (nav: Import/Queue/Completed/Settings/About), import_dialog.py,
+                  queue_view.py, markdown_preview.py (md_to_html renderer + PreviewPage),
+                  provider_settings.py, first_run.py (wizard)
+  main.py         entry: GUI / --cli / --open-url / --selftest / --register-protocol
+templates/        default_th.md.j2
+scripts/          build_windows.ps1, install.ps1, fetch_deps.ps1, fetch_binaries.ps1,
+                  set_provider_key.py (เก็บ API key), check_encoding.py, gen_sample.py
+tests/            unit + integration (~335 tests) — fixtures: วิดีโอสังเคราะห์
+docs/             ARCHITECTURE, ASSUMPTIONS, SECURITY, TEST_REPORT, CLEAN_MACHINE_TEST ฯลฯ
+```
+
+### 4.3 ข้อมูล runtime ที่ผู้ใช้
+
+| อะไร | ที่ไหน |
+|---|---|
+| Config | `%APPDATA%\VideoToMarkdownAI\config.yaml` (ไม่มี secret) |
+| API key | Windows Credential Manager เท่านั้น (`scripts\set_provider_key.py`) |
+| SQLite DB (queue/jobs) | `%APPDATA%\VideoToMarkdownAI\` |
+| Log | `%APPDATA%\VideoToMarkdownAI\logs\app.log` (ไม่ log เนื้อหา transcript) |
+| Output .md | โฟลเดอร์ที่ผู้ใช้เลือก (default `output\`) |
+
+## 5. Security & Privacy (กติกาห้ามละเมิด)
+
+1. **No secrets in plaintext** — API key อยู่ใน Credential Manager เท่านั้น (`keyring`) ไม่ถูกเขียนลง config/log/DB/.md
+2. **TLS บังคับ** — provider base_url ต้องเป็น https (ยกเว้น localhost/exempt ที่ config ชี้ชัด); self-signed CA เพิ่มผ่าน `certs\*.pem`
+3. **No implicit cloud fallback** — ถ้า provider ที่ตั้งไว้ใช้ไม่ได้ งานล้มพร้อม error ชัดเจน ไม่ auto สลับไป cloud
+4. **`videomd://` allowlist เข้ม** — parser ตรวจ scheme/pattern ตรงตัว; ค่าไม่ผ่าน allowlist ไม่ถูกเปิด (ทดสอบ invalid URI → rc=2)
+5. **AC-18** — ไม่ overwrite ไฟล์ output เงียบๆ ทุกจุด (save จากหน้า Completed, ลบ job, เขียนทับ) ต้องมี confirm dialog
+6. **ลบ job ไม่แตะไฟล์วิดีโอต้นฉบับ** — confirm dialog แสดงรายการไฟล์ที่จะลบ + ระบุชัดว่าไม่ลบ source video
+7. **Privacy gate สองกุญแจสำหรับ Vision** — vision/frames OFF เป็นค่าเริ่มต้น; เปิดต้องยืนยัน 2 ชั้น
+8. **Markdown renderer escape ก่อนเสมอ** — `md_to_html()` escape HTML ทั้งหมดก่อน แล้วเปิดเฉพาะ tag allowlist (`<details>/<summary>`); src/href ตรวจด้วย pattern สคีมี RFC (`^[A-Za-z][A-Za-z0-9+.\-]*:` — เพราะ `javascript:` มี colon เดียว) → อนุญาตเฉพาะ http(s)/relative/`data:image/*` (ภาพเท่านั้น)
+
+## 6. Testing
+
+```powershell
+.\.venv\Scripts\python -m pytest          # ~335 tests (331 passed + 4 skipped — skip 3 คือ registration tests
+                                          # ข้ามโดย design บนเครื่องที่ลงทะเบียน videomd:// จริง)
+.\.venv\Scripts\python -m pytest tests\unit\test_markdown_preview_tools.py   # เทสต์ไฟล์เดียว
+```
+
+- Mock provider (`app/providers/mock.py`) = deterministic tests; GUI reject mock เสมอ
+- Provider HTTP tests ใช้ `respx` (mock transport) — ไม่ยิงเครือข่ายจริงในเทสต์
+- เทสต์ GUI ใช้ pytest-qt + patch `QMessageBox.question/warning` ด้วย `staticmethod(lambda ...)`
+- ผลล่าสุด + ขอบเขต (ทดสอบจริง/ยังไม่) → `docs/TEST_REPORT.md`; ledger บั๊ก #1–#33 อยู่ §6 thereof
+
+## 7. Convention สำหรับ AI/developer (อ่านก่อนแก้โค้ด)
+
+1. **ภาษาในโค้ด/docs**: ไทย + อังกฤษ + ASCII เท่านั้น — ห้าม CJK/Cyrillic/Greek/Vietnamese หลุด (guard `scripts/check_encoding.py` exit 1 ถ้าพบ; เคยเจอตัวอักษรจีน/Cyrillic หลุดเข้าคอมเมนต์หลายครั้ง — ตรวจทุก edit)
+2. **`.ps1` scripts**: ASCII only
+3. **สี UI**: นิยามใน `app/ui/theme.py` ที่เดียว — page ใช้ objectName (`#primary #danger #card #paneCard #toolbtn #h1`...) ห้าม hardcode สีใน page
+4. **คง attribute name ของ widget เดิม** — เทสต์อ้างอิง `preview_page.editor/view/lbl`, `btn_ins_*`, `btn_zoom_*`, `search_edit` ฯลฯ
+5. **Cross-thread**: worker thread ห้ามแตะ widget — marshal ผ่าน QObject Signal (`_RefreshBridge` pattern)
+6. **PySide6 6.12 quirks**: scoped enums เท่านั้น (`QtWidgets.QMessageBox.StandardButton.Yes`); `QTextBrowser.setHtml(html)` รับ arg เดียว ไม่มี `setBaseUrl` (relative image → resolve เป็น file URL ใน renderer ด้วย `base_dir`); QRunnable ไม่มี `.start` — ใช้ `QThreadPool.globalInstance().start()`
+7. **เขียนไฟล์ยาวเป็นชิ้นเล็กๆ** (write ครั้งเดียวใหญ่มากเคยโดน output token limit กลาง file)
+8. **บั๊กใหม่ = เลขถัดไป** (ปัจจุบัน #1–#33 ปิดหมด → ถัดไป **#34**) + regression test + บันทึกใน `docs/TEST_REPORT.md` §6 + `TASK_STATUS.md`
+9. **พิสูจน์ก่อนอ้างว่าเสร็จ** — เทสต์ต้องรันจริง มี output จริง; ผู้ใช้รัน exe ที่ติดตั้ง → ทุก fix ต้อง rebuild + reinstall + copy model + relaunch (ดู 3.1/3.3)
+10. **ไฟล์สำคัญที่แตะบ่อย**: `app/ui/main_window.py` (nav/bridge), `app/ui/markdown_preview.py` (renderer+UI), `app/core/pipeline.py` (orchestrator), `app/core/queue_worker.py`, `app/storage/db.py`
+
+## 8. เอกสารทั้งหมด
+
+| เอกสาร | สำหรับใคร | เนื้อหา |
+|---|---|---|
+| `MANUAL.md` | **ผู้ใช้** | คู่มือใช้งานทีละขั้น (ทุกหน้า + troubleshooting) |
+| `TASK_STATUS.md` | dev/AI | สถานะทุก task + หลักฐาน + blocked items |
+| `docs/ARCHITECTURE.md` | dev/AI | โครงสร้างระบบเชิงลึก |
+| `docs/ASSUMPTIONS.md` | dev/AI | ข้อสมมติและคำถามที่ยังไม่ยืนยัน |
+| `docs/SECURITY.md` | dev/AI | นโยบายความปลอดภัยละเอียด |
+| `docs/TEST_REPORT.md` | dev/AI | ผลทดสอบจริง + ledger บั๊ก + acceptance matrix |
+| `docs/API_PROVIDER_GUIDE.md` | ผู้ใช้/dev | ตั้งค่า provider (Open WebUI ฯลฯ) |
+| `docs/CLEAN_MACHINE_TEST.md` | QA | ขั้นตอนทดสอบเครื่องสะอาด (รอเครื่องที่สอง) |
+| `CHANGELOG.md` | ทั้งหมด | ประวัติการเปลี่ยนแปลง |
+
+## 9. Prompt template สำหรับสั่งงาน AI (copy ไปใช้ได้เลย)
+
+### 9.1 แก้บั๊ก (bug fix)
+
+```
+แก้บั๊ก #NN ของ VideoToMarkdownAI (D:\VideoToMarkdownAI — ไม่ใช่ git repo):
+อาการ: <อธิบายสิ่งที่ผู้ใช้เจอ + screenshot/log ถ้ามี>
+ขั้นตอนทำตาม convention ใน README.md §7:
+1) หาต้นเหตุจากโค้ดจริง (อ่านไฟล์ที่เกี่ยวข้องก่อนแก้)
+2) แก้ + เขียน regression test ใหม่ใน tests/ (เลข test อ้างถึงบั๊กนี้)
+3) รัน: pytest (ต้องเขียวหมด) + ruff check + scripts\check_encoding.py (exit 0)
+4) อัปเดต docs/TEST_REPORT.md §6 (ledger) + TASK_STATUS.md
+5) rebuild (scripts\build_windows.ps1) → ปิด app → install.ps1 → copy STT model →
+   selftest rc=0 → relaunch → ตรวจ Responding=True
+6) สรุปให้ผู้ใช้เป็นภาษาไทย: ต้นเหตุ / สิ่งที่แก้ / หลักฐาน / วิธีตรวจสอบด้วยตนเอง
+ห้ามอ้างว่าเสร็จโดยไม่มี output การทดสอบจริง
+```
+
+### 9.2 เพิ่มฟีเจอร์ (feature)
+
+```
+เพิ่มฟีเจอร์ "<ชื่อ>" ให้ VideoToMarkdownAI (D:\VideoToMarkdownAI):
+ความต้องการ: <อธิบายพฤติกรรมที่อยากได้ + ตัวอย่าง UI/ผลลัพธ์>
+ข้อจำกัด: ทำตาม README.md §5 (security) และ §7 (convention) — ไม่แตะ security policy
+ขั้นตอน: ออกแบบก่อน (โมดูลไหน/attribute ใหม่/test plan) → Implement → regression tests
+→ pytest+ruff+guard เขียว → อัปเดต CHANGELOG/TASK_STATUS → rebuild+reinstall เสร็จพร้อมใช้งาน
+```
+
+### 9.3 ปรับ UI/UX
+
+```
+ปรับ UI ของ <หน้า> ใน VideoToMarkdownAI: <คำอธิบาย เช่น จัด layout/สี/ตัวอักษร>
+กติกา: สีใหม่ต้องนิยามใน app/ui/theme.py เท่านั้น; คง attribute name เดิมของ widget
+(เทสต์อ้างอิง); หลังแก้ — ถayscreenshot offscreen ตรวจตาเองก่อน ship (ตัวอย่างสคริปต์:
+C:\Users\user\AppData\Local\Temp\opencode\shot_layout.py) แล้ว pytest/ruff/guard → rebuild+reinstall
+```
+
+### 9.4 ตรวจสอบสุขภาพระบบ (health check)
+
+```
+ตรวจสุขภาพโปรเจกต์ VideoToMarkdownAI: รัน pytest + ruff + check_encoding + selftest ของ exe
+ที่ติดตั้ง + ตรวจว่า process วิ่งอยู่ (Responding) — รายงานผลทุกหัวข้อเป็นภาษาไทย
+พร้อมสรุปงานที่ค้างใน TASK_STATUS.md (ส่วน Active/Blocked)
+```

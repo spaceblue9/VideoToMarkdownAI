@@ -1,0 +1,334 @@
+# TEST_REPORT — ผลการทดสอบจริง
+
+> อัปเดตล่าสุด: 2026-12-11 — เอกสารนี้บันทึกเฉพาะสิ่งที่ **รันจริงบนเครื่องนี้** เท่านั้น
+> คำสั่งทำซ้ำได้ทั้งหมดจาก dev checkout (ดูส่วน "วิธีรันซ้ำ" ด้านล่าง)
+
+## 1. สภาพแวดล้อมที่ทดสอบ
+
+| รายการ | ค่า |
+|---|---|
+| OS | Windows 11 (build 10.0.26300) x64 |
+| Python | 3.13.3 (MSC v.1943, AMD64) — venv `.venv` พร้อม `--system-site-packages` |
+| CPU/GPU | ไม่มี NVIDIA GPU (`nvidia-smi` ไม่มี) → STT รัน CPU int8 |
+| FFmpeg/ffprobe | BtbN build ใน `tools/ffmpeg/bin/` (ffmpeg 7.1) |
+| โมเดล STT | faster-whisper `small` (CTranslate2) ใน `tools/models/faster-whisper-small/` — โหลดสำเร็จ ~0.7s |
+| Player | VLC ติดตั้ง (`C:\Program Files\VideoLAN\VLC\vlc.exe`); **mpv 0.42.0 ติดตั้งแล้ว** (`C:\Program Files\MPV Player\mpv.exe` — winget `shinchiro.mpv`) |
+| เครือข่าย | Python TLS ไป pypi/github ถูกบล็อก (WinError 10054); **มี live API test แล้ว**: Open WebUI ที่ `https://172.29.84.14` (CA: "Open WebUI Local CA" → `certs/openwebui_local_ca.pem`) |
+
+## 2. ผลรันล่าสุด (2026-12-14, ครั้งที่สิบเอ็ด — ฟีเจอร์เครื่องมือ Markdown ในหน้า Completed)
+
+```
+> python -m pytest        (เครื่องนี้ — videomd:// ลงทะเบียนจริงอยู่)
+331 passed, 4 skipped
+
+> python -m ruff check app scripts tests entry_videomd.py
+All checks passed!
+
+> python scripts\check_encoding.py
+suspect chars: 0
+```
+
+(ก่อนหน้า: 2026-12-14 ครั้งที่สิบ = 305 + 4 หลังบั๊ก #33 คอลัมน์ Provider/Model แสดง "/" — แก้ 3 ชั้น + data repair 2 แถวใน DB ผู้ใช้ → rebuild/reinstall/relaunch เสร็จ)
+
+(ก่อนหน้า: 2026-12-14 ครั้งที่เก้า = 302 + 4 หลังฟีเจอร์ลบงาน `app/storage/job_delete.py` — ผู้ใช้ยืนยัน "เยี่ยมเลยได้แล้วครับ" (ปุ่มลบ + confirm dialog ใช้จริงแล้ว) แต่พบช่องที่ 5 (Provider/Model) แสดงแค่ "/" บนงาน 2 ตัวล่าสุด (4248a58e, 4163b60a) → บั๊ก #33: `ImportPage._enqueue()` สร้าง job ไม่ส่ง provider/model + pipeline ไม่ backfill + UI render `''/''` = "/" → แก้ 3 ชั้น + regression 3 → 305 + 4)
+
+(ก่อนหน้า: 2026-12-14 ครั้งที่แปด = 292 + 4 หลังบั๊ก #31 deadlock Qt + บั๊ก #32 ขาด VAD asset — ผู้ใช้ยืนยัน job เสร็จจริงทั้ง 2 ตัว (evidence: DB `completed` + provider 200 OK + ไฟล์ .md บนดิสก์) → ปิด #31/#32 ทางการ)
+
+(ก่อนหน้า: 2026-12-14 ครั้งที่เจ็ด = 288 + 4 หลัง UI refresh pastel + บั๊ก #29; ผู้ใช้กด Retry แล้วทั้งหน้าต่างค้างบน exe ติดตั้ง (บั๊ก #31 — worker thread touch widget ข้าม thread → Qt deadlock) → แก้ `_RefreshBridge` +1 → 289; retry ต่อจึงล้มที่ STT ทุก job `ONNXRuntimeError NO_SUCHFILE silero_vad_v6.onnx` (บั๊ก #32 — PyInstaller ไม่ bundle `.onnx` ของ faster-whisper) → แก้ `--collect-data faster_whisper` + selftest gate + regression 3 → 292 + 4)
+
+(ก่อนหน้า: 2026-12-14 ครั้งที่หก = 284 + 4 หลัง manual GUI check พบบั๊ก #22–#28; UI refresh 2026-12-14 เพิ่ม pastel theme `app/ui/theme.py` + regression `test_theme.py` +2 → 286; ผู้ใช้แจ้งว่าระหว่าง STT ยาว ๆ ไม่เห็นความคืบหน้า + ปุ่มกดซ้ำได้ (บั๊ก #29) → แก้ + regression `test_queue_progress_ui.py` +2 → 288 + 4)
+
+Skip 4 รายการ: `test_find_player_none_available` (เครื่องนี้มี VLC ติดตั้งจริง) + 3 `test_protocol_registration` (skip โดย design เมื่อ `videomd://` ถูก register อยู่ — "refusing to disturb"; ยืนยัน Suite เขียวเต็มเมื่อ unregister ครั้งล่าสุด 2026-12-11)
+
+## 3. จำนวน tests แยกไฟล์ (335 collected = 331 passed + 4 skipped)
+
+| ไฟล์ | จำนวน | ครอบคลุม |
+|---|---|---|
+| tests/unit/test_markdown_preview_tools.py | 26 | **เครื่องมือ Markdown (2026-12-14)**: renderer `md_to_html()` (heading/bold/code/highlight/fence/mermaid label/details allowlist/script escape/videomd ทั้ง `&`+`&amp;`), allowlist สคีมี RFC (javascript:/file:/data-text ปฏิเสธ — colon เดียว), ภาพ relative → file URL, toolbar 7+4 ปุ่ม, **pane align (เครื่องมือข้างเฟรมถูกข้าง)**, snippet ห่อ/placeholder, ซูมฟอนต์, ค้นหา N/ทั้งหมด, save confirm AC-18, b64 bound 10MB |
+| tests/unit/test_job_provider_display.py | 2 | **บั๊ก #33 (2026-12-14)**: ImportPage สร้าง job พร้อม provider/model จาก cfg + คอลัมน์ 5 แสดง "ไม่ระบุ" เมื่อ NULL (ไม่ใช่ "/") |
+| tests/unit/test_job_delete.py | 10 | **ลบงาน (2026-12-14)**: plan เก็บ output .md + `<stem>_frames/` + temp dir `videomd_audio_*`; ลบไฟล์+dir+DB row ตาม FK; วิดีโอต้นฉบับไม่ถูกลบแม้ artifact ชี้; งาน running/ไม่พบ → E_JOB_DELETE; ไฟล์ล็อก → abort ทั้งก้อน DB ไม่แตะ; ไฟล์หาย = ข้ามเงียบ; video row เหลือเมื่อมี job อื่น; UI gating + confirm No/Yes |
+| tests/unit/test_protocol_handler.py | 30 | `videomd://` parser/validator — adversarial (path traversal, shell metachars, nan/inf, key เพิ่ม, ยาวเกิน) |
+| tests/unit/test_markdown_export.py | 23 | render, frontmatter (YAML-safe title), links จาก segment จริง, sanitize (garble scripts/HTML/control), atomic write, manifest, **footer backtick regression (มี/ไม่มี model)** |
+| tests/integration/test_frames.py | 14 | **T401**: scene-change + uniform samples, aHash+mean-luma dedup (solid-color blind spot), JPEG export ไม่แตะ source — ffmpeg จริง |
+| tests/unit/test_t406_features.py | 14 | **T406**: review questions (validator/roundtrip/render), length presets (directive/fallback/prompt/fingerprint), user template dir (override/missing/fingerprint invalidation) |
+| tests/unit/test_vision.py | 13 | **T402**: privacy gate 2-กุญแจ (`E_VISION_PRIVACY`), vision message format, grounded prompt, JSON retry bound, sanitize output, bound checks |
+| tests/unit/test_provider_openwebui.py | 12 | respx mocks: health/list/generate, api_prefix, 401/429/5xx/timeout, Bearer header, HTTP opt-in |
+| tests/unit/test_export_assets.py | 12 | **T405**: relative refs (forward-slash), atomic replace, ไม่แตะ source, missing frame → text fallback, embed base64 + size bound, ไม่ leak absolute path |
+| tests/unit/test_vision_merge.py | 12 | **T403/T404**: ผูก evidence ด้วยเวลาจริง, unmatched ไม่ยัดบท, `needs_review` (code/uncertain), warnings มี timestamps |
+| tests/unit/test_config_transfer.py | 11 | **T309**: export/import settings, secret-key scan 2 ชั้น, key ไม่ย้าย, enterprise CA carry + warn |
+| tests/unit/test_chunker.py | 9 | ตัด chunk ไม่ขาด segment, overlap, `[id= t=]` markers, token approx |
+| tests/unit/test_storage.py | 9 | SQLite WAL/migrations, video dedup signature + relink checksum, job states, recover_interrupted, secrets API |
+| tests/unit/test_validators.py | 9 | chapters: id ไม่มีจริง/ลำดับ/ซ้ำ → drop; coverage warning; overview sanitize; glossary drop เงียบ |
+| tests/unit/test_media.py | 9 | ffprobe (duration/codec/audio), extract_audio จริง, disk check, wav duration, **Thai filename regression (บั๊ก #15)** |
+| tests/unit/test_provider_local.py | 9 | Ollama (health/list/generate payload/empty reject) + LM Studio (list/generate/401→auth) — respx |
+| tests/unit/test_player_adapter.py | 8 (7+1skip) | find_player (configured/which/fallback/none), argv `--start=`, `shell=False`, real subprocess launch |
+| tests/unit/test_models.py | 8 | Transcript/Chapter validate (ids เรียง, ไม่เกิน duration), format_timestamp, id generators |
+| tests/integration/test_pipeline_vision.py | 6 | **T402–T405 pipeline จริง**: evidence + refs บนดิสก์, privacy fail ดัง, provider ล่ม = best-effort warning, disabled = ไม่ egress, embed mode |
+| tests/integration/test_pipeline_e2e.py | 7 | full pipeline: probe→extract→(STT stub)→summarize(mock)→render→export; checksum ต้นไม่เปลี่ยน; OutputExists; cancel; no-audio; provider=None; progress stages; **backfill provider ให้ job เก่าจากคิว GUI (#33)** |
+| tests/integration/test_batch_endurance.py | 5 | **T310**: batch 12 วิดีโอ, no duplicates, outage → failed + recovery, disk-full fail-fast |
+| tests/integration/test_open_url_flow.py | 5 | handle_open_url: resolve+launch (stub player), unknown id→3, missing file→3, invalid URI→2, throttle |
+| tests/unit/test_disk_space.py | 4 | disk-full fail-fast (`E_DISK_FULL`) |
+| tests/unit/test_first_run.py | 7 | **T503**: wizard logic, provider choices, mock rejection ใน GUI path, **exec-path regression บั๊ก #22 (fake wizard ไม่มี attribute `Accepted`)** |
+| tests/unit/test_paths.py | 6 | **T501**: `resource_root()` frozen-aware (`sys._MEIPASS`) |
+| tests/unit/test_pipeline_fingerprint.py | 5 | cache invalidation: config/model/**template hash** (T304) |
+| tests/unit/test_prompts.py | 4 | prompt contract: mock dispatch tokens (CHAPTERS_JSON/OVERVIEW_JSON), untrusted-data markers, garble-free — regression กัน prompt แก้จน mock พัง |
+| tests/integration/test_cli_entry.py | 3 | --cli mock provider path, unknown provider fail, --register-protocol routing |
+| tests/integration/test_protocol_registration.py | 3 | **HKCU จริง**: register/read/unregister round-trip, foreign ownership guard, dry-run ไม่เขียน |
+| tests/integration/test_ui_shell.py | 3 | MainWindow offscreen construct + nav switch; mock ไม่อยู่ใน production registry |
+| tests/integration/test_whisper_real.py | 3 | **faster-whisper ของจริง** บน WAV ที่ ffmpeg extract จาก fixture: valid Transcript, duration≈6s, progress/cancel + **offline (socket blocked)** (T502) |
+| tests/unit/test_config.py | 12 | AppConfig/ProviderConfig, **ไม่มี secret fields (structural)**, env override, validate_for_use (รวม regression บั๊ก #20), resolve ffmpeg |
+| tests/unit/test_provider_openrouter.py | 6 | cloud opt-in guard, default/custom base_url, Bearer header, 401 mapping |
+| tests/unit/test_whisper_engine.py | 3 | `resolve_local_model`: path passthrough, ชื่อไม่รู้จักคงเดิม, `small` → `tools/models/` |
+| tests/unit/test_provider_settings.py | 2 | **Manual check 2026-12-14**: หน้า Settings carry `ca_bundle_path` (bug #25) + pre-select provider ตาม cfg (bug #26) |
+| tests/unit/test_queue_worker.py | 2 | **Manual check 2026-12-14 (bug #27)**: QRunnable ไม่มี `.start`/`isRunning` ใน PySide6 6.12 + Signal บน QRunnable ใช้ไม่ได้ → schedule ผ่าน `QThreadPool` + callback object; กด Start จริง → worker รัน pipeline ครบ stage → job completed |
+| tests/unit/test_main_window_open_output.py | 1 | **Manual check 2026-12-14 (bug #28)**: กด "เปิด output" ต้องโหลดไฟล์ + สลับ nav ไปหน้า Preview (เดิมโหลดเข้า stack แต่ไม่สลับหน้า → "ไม่มีอะไรเกิดขึ้น") |
+| tests/unit/test_theme.py | 2 | **UI refresh 2026-12-14**: pastel stylesheet selectors ครบ (`#primary/#danger/#sidenav/#card/#h2` + accent จริง) + `STATE_COLORS` ต้องครอบคลุมทุก state ใน `STATE_TH` |
+| tests/unit/test_queue_progress_ui.py | 2 | **บั๊ก #29 (2026-12-14)**: คอลัมน์ Progress = `QProgressBar` จริง + status line บอกงาน/stage/% + แถว running tint พื้น + Start/Retry ปิดระหว่างมี worker + ปุ่มเปิด/ยกเลิกต้องเลือกแถวก่อน |
+| tests/unit/test_queue_thread_bridge.py | 1 | **บั๊ก #31 (2026-12-14)**: worker จบงาน → `refresh()` ต้องวิ่งบน GUI thread เท่านั้น (spy thread ident — ยืนยัน queued connection ผ่าน `_RefreshBridge` ไม่ให้ worker thread touch widget) |
+| tests/unit/test_build_vad_assets.py | 3 | **บั๊ก #32 (2026-12-14)**: selftest FAIL เมื่อขาด `silero_vad_v6.onnx` / PASS เมื่อมี (monkeypatch `get_assets_path` สองทาง) + build script ต้องมี `--collect-data faster_whisper` |
+
+## 4. อะไรรันของจริง vs. ใช้ double (พูดตรง ๆ)
+
+**ของจริง (ไม่มี mock):**
+- ffprobe/ffmpeg ทุก call ใน unit+integration (binary จริงจาก `tools/`)
+- SQLite ทุกงาน (ไฟล์ DB จริงใน tmp)
+- Windows registry HKCU — register/unregister `videomd://` จริง (round-trip + cleanup)
+- faster-whisper `small` — โหลดโมเดลจริง + inference จริงบน fixture (ผล output ไม่ assert เนื้อหา เพราะ fixture เป็น tone ไม่มีเสียงพูด)
+- subprocess launch (fake `mpv.exe` = สำเนา cmd.exe — พิสูจน์ Popen path จริง)
+- **Live integration (2026-12-11)**: Open WebUI จริงที่ `https://172.29.84.14` (health/list_models/generate) + วิดีโอเสียงพูดไทย TTS (`tests/fixtures/sample_thai_speech.mp4`, สร้างด้วย `scripts/make_thai_speech_fixture.ps1`) รันผ่าน pipeline เต็ม → `output/live_demo/` (สคริปต์ `scripts/live_provider_test.py` สำหรับ re-verify)
+
+**Double (ระบุเหตุผล):**
+- `WhisperEngine.transcribe` stub ใน e2e pipeline test — fixture ไม่มีเสียงพูดจริง STT จะว่าง → Summarizer ปฏิเสธ (พฤติกรรมถูก) จึงใช้ transcript สังเคราะห์เพื่อทดสอบ downstream ทั้งหมด; เส้นทาง STT จริงมี test แยก (`test_whisper_real.py`)
+- `MockProvider` แทน LLM — deterministic, ไม่มี network; provider HTTP จริงทดสอบผ่าน respx (mock ที่ network layer ไม่ใช่ logic)
+- Player launch ใน open-url flow tests — stub `open_at` (ไม่มี mpv; VLC GUI เปิดไม่ได้ใน test)
+
+## 5. Acceptance criteria matrix (blueprint §13)
+
+| AC | สถานะ | หลักฐาน / เหตุผล |
+|---|---|---|
+| AC-01 Thai MP4 → transcript + segments | **VERIFIED (live)** | วิดีโอคนจริง `การเดินทาง_5_ระยะของโปรเจกต์.mp4` (382s): detect 'th' **p=1.00**, transcript + segments + times ครบ (8 chapters, t=0–365s จาก segment จริง), artifact `transcript_json`/`chapter_json` persist ใน DB; คุณภาพ: บางช่วงถอดไม่ชัดจากโมเดล `small` (เช่น "โปรเจก" ขาด "ต์") — **ไม่แต่งเนื้อหาแทน** (§5e) |
+| AC-02 ไทย-อังกฤษ terms ถูกเก็บรักษา | **VERIFIED (live)** | วิดีโอจริง (หัวข้อบริหารโครงการ): ศัพท์อังกฤษคงอยู่ครบในบริบทไทย — SOW, Stakeholder Register, SWOT Analysis, Project Charter, Scope Statement, EVM, CCB, QC (9 รายการใน "ศัพท์สำคัญ"); ข้อไม่ชัดถูก flag 12 จุด `[ต้องตรวจสอบจากวิดีโอ]` + section ข้อจำกัด (§5e) |
+| AC-03 วิดีโอ 60–120 นาที | **PARTIAL** | chunker unit tests (ข้อความยาวสังเคราะห์) ผ่าน; ยังไม่ได้รัน full pipeline กับวิดีโอยาวจริง |
+| AC-04 MP4 สั้น → .md valid + links | **VERIFIED** | e2e + unit: UTF-8, YAML frontmatter parse ได้, links derive จาก segment จริง, ไม่แต่งเวลา |
+| AC-05 คลิก timestamp → เปิด+seek ≤2s | **VERIFIED (live)** | วัดด้วย mpv IPC (`scripts/live_seek_test.py`): target 10.00/25.50/45.25s → time-pos delta **0.00s** ทั้ง 3, open+seek wall ~0.3–0.4s; **E2E**: `Start-Process "videomd://open?id=...&t=25"` → HKCU handler → resolve → mpv เปิดไฟล์ที่ t=25 จริง |
+| AC-06 วิดีโอถูกย้าย → relink, ไม่เล่นผิดไฟล์ | **PARTIAL** | resolver + relink candidates + checksum verify ผ่านใน tests; UI dialog ยัง manual |
+| AC-07 URI ไม่ถูกต้อง → reject | **VERIFIED** | 30 adversarial tests + flow test (exit 2, ไม่ launch) |
+| AC-08 Open WebUI key จริง → models + summary | **VERIFIED (live)** | `scripts/live_provider_test.py --generate` ต่อ `https://172.29.84.14`: health OK, list_models ได้ 2 ตัว (รวม `vllm/Qwen/Qwen4-35B-A3B-FP8` ที่ตั้งค่า), generate ตอบจริง; **end-to-end**: MP4 ไทย (TTS) → STT จริง → สรุปผ่าน Open WebUI จริง → `output/live_demo/sample_thai_speech_a9ef40928f6f.md` (encoding guard 0 suspects) |
+| AC-09 401/403/429/timeout → error ชัด + bounded retry | **VERIFIED (unit + live)** | respx tests ทั้ง OpenWebUI และ OpenRouter; **live**: key ผิด/หมดอายุ → HTTP 401 → `E_PROVIDER_AUTH` พร้อมข้อความ server จริง ("session expired or token invalid") |
+| AC-10 provider ล้ม → ไม่มี cloud fallback | **VERIFIED** | `test_unreachable_no_cloud_fallback` + ไม่มี fallback path ใน manager (mock ไม่อยู่ใน registry ด้วย) |
+| AC-11 crash กลาง job → recover ปลอดภัย | **PARTIAL** | `recover_interrupted()` (running→paused) + atomic writes ผ่าน tests; ยังไม่ได้ simulate crash จริง |
+| AC-12 duplicate import → ระบุ + ให้ผู้ใช้เลือก | **PARTIAL** | dedup signature tests ผ่าน; UI prompt manual |
+| AC-13 key ไม่อยู่ใน config/logs/DB/.md | **VERIFIED (code level)** | structural test กัน secret fields; ไม่มี code path ที่เขียน key ลงที่เหล่านั้น; ยังไม่ทำ live leak audit (T508) |
+| AC-14 ไม่มีเสียง/ไฟล์เสีย → fail ชัด ไม่แต่งสรุป | **VERIFIED** | `E_NO_AUDIO` e2e test (job failed, code ถูก); Summarizer ปฏิเสธ transcript ว่าง |
+| AC-15 batch 10+ วิดีโอ | **VERIFIED** | `tests/integration/test_batch_endurance.py`: batch 12 วิดีโอทุก job completed + disk-full fail-fast + API outage/recovery (2026-12-11) |
+| AC-16 Markdown ใน Second Brain จริง | **CLOSED (ตามการตัดสินใจผู้ใช้ 2026-12-11 + fallback ของ blueprint)** | ผู้ใช้ระบุ: deliverable คือไฟล์ .md → import เข้า SB เพื่ออ่าน/เก็บ; ข้อจำกัดที่บันทึกแล้ว: SB strip `videomd://` โดย design (ตรวจ source จาก app.asar — DOMPurify regex, §5c) → ใน SB คำ timestamp เป็น text; คลิก-ข้ามเวลาทำงานผ่าน viewer ที่ส่ง custom scheme ผ่าน OS (พิสูจน์ E2E แล้ว §5d); ถ้าต้องการคลิกใน SB อนาคต: patch 3 จุดพร้อมใช้ใน §5c |
+| AC-17 clean Windows install | **PARTIAL** | install/uninstall/upgrade + OS deep link ผ่าน exe ที่ build จริงแล้ว (§5f, 2026-12-11); เหลือ clean-machine acceptance (`docs/CLEAN_MACHINE_TEST.md` — T507 ต้องมีเครื่องที่สอง) |
+| AC-18 regenerate ไม่เขียนทับเงียบ ๆ | **VERIFIED** | `OutputExists` + overwrite flag + checksum ต้นไม่เปลี่ยน (e2e); manual GUI 2026-12-14 (T114): Preview page แก้ → "บันทึก (ยืนยันการเขียนทับ)" → dialog "เขียนทับไฟล์เดิม?" → Yes → เฉพาะ disposable copy เปลี่ยน (mtime +22 bytes), ไฟล์อื่นไม่แตะ |
+
+สรุป: **VERIFIED 13 (ในนั้น 5 live; AC-16 ปิดด้วย fallback "adapter verified" + ข้อจำกัดบันทึกแล้ว), PARTIAL 5 (AC-17 เหลือเฉพาะ clean-machine — ติด hardware), NOT DONE 0** — จาก 18 ข้อ
+
+## 5b. หลักฐาน live integration (2026-12-11)
+
+**สภาพ:** Open WebUI `https://172.29.84.14` (cert: "Open WebUI Local CA" — Windows trust แล้วแต่ certifi ไม่รู้จัก → export CA ไป `certs/openwebui_local_ca.pem` แล้วตั้ง `ca_bundle_path` ใน config), model `vllm/Qwen/Qwen4-35B-A3B-FP8`, key ใน Windows Credential Manager (ไม่มีใน config/log/DB — ตรวจแล้ว)
+
+**ลำดับผลการทดสอบ:**
+1. TLS handshake + `GET /api/models` ไม่มี key → **401 → `E_PROVIDER_AUTH`** (error mapping ถูกต้องในสภาพจริง)
+2. key ครั้งแรก (คนละประเภทกับ Open WebUI API key) → 401 "session expired or token invalid" → ผู้ใช้สร้าง key ใหม่ใน Settings → Account → API Keys
+3. key ใหม่: `scripts/live_provider_test.py --generate` → **health OK; models: `n-fang-dee`, `vllm/Qwen/Qwen4-35B-A3B-FP8` (ตรงกับการตั้งค่า); generate ตอบ "OK"** → PASS
+4. **End-to-end จริง:** `tests/fixtures/sample_thai_speech.mp4` (50.8s, เสียงพูดไทย TTS Microsoft Pattara + ภาพ testsrc, สร้างด้วย `scripts/make_thai_speech_fixture.ps1`) → ffprobe จริง → extract WAV จริง → faster-whisper `small` CPU int8 (detect 'th' p=0.96, ~2 นาที) → chunk → สรุปผ่าน Open WebUI จริง (2 call, HTTP 200) → render → atomic export → `output/live_demo/sample_thai_speech_a9ef40928f6f.md`
+
+**ข้อค้นพบจาก live run (ตรงไปตรงมา):**
+- คุณภาพ STT บนเสียง TTS+โมเดล `small`: บางช่วงถอดไม่ชัด/ผิด (เช่น "ตรงเวลานั้นได้..." เพี้ยน) — **โมเดลไม่แต่งสรุปแทน**: ใส่ `[ต้องตรวจสอบจากวิดีโอ]` และ listing ใน sections "ประเด็นที่ต้องตรวจสอบ"/"ข้อจำกัด" ตามออกแบบ (พฤติกรรม grounded ตาม AC-01/02 โดยโครงสร้าง)
+- โมเดล leak ตัวอักษรจีน/ไซริลลิกปนใน output → แก้ด้วย prompt rule + `sanitize_ai_text` garble-strip (บั๊ก #12) → output ใหม่ผ่าน encoding guard 0 suspects
+- Footer template มี double backtick เมื่อมี model_id (บั๊ก #13) → แก้ + regression test แล้ว; live output ล่าสุด footer ถูกต้อง
+- `generated_at` + timestamp ในไฟล์ live = เวลาเครื่องจริง (14:27–14:32 +07:00)
+
+## 5c. Second Brain integration — ผลการตรวจ source จริง (T206, 2026-12-11)
+
+**วิธี:** ไม่มี source บนดิสก์ → แยก `app.asar` ของแอปที่ติดตั้ง (`C:\Users\user\AppData\Local\Programs\SecondBrain\resources\app.asar`, v1.1.0-beta.22) ด้วย `npx @electron/asar extract-file` แล้วอ่านโค้ดจริง (main/preload/renderer/shared) + รัน regex ของ SB กับ `videomd://` จริงด้วย node
+
+**Stack ที่พบ:** Electron (CommonJS, ไม่ bundle) + **marked v18** + **DOMPurify 3.x** + d3/mermaid/xterm; vault เก็บเป็น .md ใน `%APPDATA%\SecondBrain\secondbrain-data\vaults\`
+
+**ลำดับการป้องกัน link 4 ชั้น (พร้อมหลักฐาน):**
+1. `src/renderer/renderer.js:3150-3153` — `DOMPurify.sanitize` ด้วย `ALLOWED_URI_REGEXP` **custom**: อนุญาตเฉพาะ `data:image/*;base64`, `http(s)/ftp(s)`, `mailto/tel/callto/cid/xmpp`, `file:` และ relative — **ตรวจแล้วด้วย node ด้วย regex ตัวเดียวกัน: `videomd://video/vid_abc123?t=42.5` → STRIPPED** (href ถูกตัด → `<a>` ไม่มี href → ไม่คลิกได้)
+2. `src/renderer/renderer.js:3222-3239` — click handler: `https?://` → `openWebUrl` (ผ่าน `normalizeWebUrl`), อื่น ๆ → `openExternal` IPC ซึ่งเรียก `shell.openPath()` (**filesystem path ไม่ใช่ URI** — `videomd://...` จะพัง)
+3. `src/main/main.js:377-392` — `setWindowOpenHandler` + `will-navigate`: `normalizeWebUrl` แล้ว `shell.openExternal`; catch ทุก exception → **บล็อก protocol อื่นเงียบ ๆ**
+4. `src/shared/external-url.js:11` — `normalizeWebUrl` allowlist `{http:, https:}` เท่านั้น
+
+**ข้อสรุปตรงไปตรงมา:**
+- Markdown ของเรา render ใน SB ได้ (marked มาตรฐาน) แต่ **ลิงก์ `videomd://` ไม่คลิกได้** เพราะ SB บล็อก custom scheme โดย design (security-first — ถูกต้องสำหรับ app ที่รับไฟล์จากที่อื่น)
+- **ไม่มี adapter ฝั่งเราที่ถูกต้องได้**: ทางเลือกที่ "ผ่าน" ได้จริงคือใส่ `file:///D:/.../video.mp4` (SB อนุญาต `file:`) แต่ (ก) เสีย timestamp seek ทั้งคู่ — เปิดทั้งคลิป ไม่ถึงวินาที, (ข) leak absolute path ใน .md ที่อาจแชร์ต่อ, (ค) ขัด blueprint ที่กำหนด `videomd://` deep-link — จึง **ไม่ทำ**
+- ช่องทางที่ถูกต้อง: **SB ต้องเพิ่ม `videomd:` เข้า allowlist** — patch ขั้นต่ำ 3 จุด (ส่งให้ทีม SB ได้ทันที):
+  1. `external-url.js`: เพิ่ม allowlist แบบ explicit เช่น `['http:','https:','videomd:']` + validate host/path ของ `videomd:` (ควร match กับ allowlist ฝั่งเรา: host `open`, id รูปแบบ `vid_[0-9a-f]{16}`, `t` เป็น float)
+  2. `renderer.js:3152`: เพิ่ม `videomd` ใน `ALLOWED_URI_REGEXP`
+  3. `renderer.js:3226-3236`: แยกเคส `videomd:` → IPC ใหม่ที่เรียก `shell.openExternal(url)` (ไม่ใช่ `shell.openPath`) + `main.js` เพิ่ม handler ที่ validate ซ้ำด้วย regex เดียวกับข้อ 1 (defense-in-depth)
+- ฝั่งเราพร้อมแล้ว: `videomd://` จดทะเบียนใน HKCU แล้ว (`tests/integration/test_protocol_registration.py` — HKCU จริง round-trip ผ่าน), `app/player/open_url.py` รับ `--open-url` + validate + resolve + seek — พอ SB เรียก `shell.openExternal("videomd://open?id=...&t=...")` Windows จะ route มาที่แอปเราเอง
+- **T207 (คลิกจริงใน SB) ยังทำไม่ได้จนกว่า SB จะ ship patch ข้างบน** — ห้ามอ้างว่า verified; เมื่อ SB แก้แล้วทดสอบซ้ำด้วย .md ที่ export จริงจาก `output/`
+- **การตัดสินใจ (ผู้ใช้, 2026-12-11): ไม่ต้องส่ง patch นี้** — deliverable คือไฟล์ .md ที่ import เข้า SB เพื่ออ่าน/เก็บ; คลิกจากใน SB ไม่จำเป็น → AC-16 ปิดตาม fallback ของ blueprint ("adapter verified" — adapter ฝั่งเราพิสูจน์ E2E ระดับ OS แล้ว §5d); patch ข้างบนเก็บไว้เป็น optional future work เท่านั้น
+
+## 5d. หลักฐาน live: AC-05 deep-link + seek (2026-12-11)
+
+**ติดตั้ง:** mpv 0.42.0 ผ่าน winget (`shinchiro.mpv` → `C:\Program Files\MPV Player\mpv.exe`)
+
+**1. Seek accuracy (mpv IPC จริง):** `scripts/live_seek_test.py` — เปิด mpv ด้วย `--start=T` แล้วอ่าน `time-pos` ผ่าน `--input-ipc-server` (named pipe):
+
+```
+[OK ] target   10.00s -> time-pos   10.00s (delta 0.00s, open+seek wall 0.4s, duration=55.1s)
+[OK ] target   25.50s -> time-pos   25.50s (delta 0.00s, open+seek wall 0.3s, duration=55.1s)
+[OK ] target   45.25s -> time-pos   45.25s (delta 0.00s, open+seek wall 0.3s, duration=55.1s)
+RESULT: PASS (all within tolerance)
+```
+
+delta **0.00s** ทั้ง 3 target (tolerance AC-05 = 2s), เปิด+seek ใช้เวลา ~0.3–0.4s
+
+**2. E2E deep-link (จำลองคลิกจริง):** ลงทะเบียน HKCU (`installer_registration.register()` → command = `.venv python scripts/open_url_dev.py --open-url "%1"`) แล้ว:
+
+```
+Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
+→ Windows ShellExecute → HKCU\Software\Classes\videomd → validate → resolve (DB)
+→ mpv เปิด sample_thai_speech.mp4 ที่ t=25 (process จริง, window title "sample_thai_speech.mp4 - mpv")
+```
+
+**ข้อค้นพบระหว่างทาง (บั๊ก #16):** argv เดิมของ adapter ใช้ `--no-video-title-show` ซึ่ง **ไม่ใช่ option ของ mpv** (unit test เดิมใช้ fake exe จึงจับไม่ได้) → mpv 0.42 exit rc=1ทันที → แก้: ตัด flag ออก (mpv ไม่มี title OSD โดยไม่ต้องสั่ง) + เพิ่ม candidate `C:\Program Files\MPV Player\` ใน `find_player()` (winget ติดตั้งที่นั้น ไม่ใช่ `C:\Program Files\mpv\`)
+
+**หมายเหตุ:** VLC ยังไม่ได้เปิด GUI เทียบ (mpv เป็น primary adapter แล้ว);AC-05 ปิดด้วย mpv
+
+## 5e. หลักฐาน live: วิดีโอภาษาไทยจากคนจริง (AC-01/AC-02, 2026-12-11)
+
+**Input:** `การเดินทาง_5_ระยะของโปรเจกต์.mp4` (ผู้ใช้ให้) — 34.06 MB, 382.4s, H.264 720p24 + AAC mono, เสียงพูดไทยคนจริง (เนื้อหา: ภาพรวมการบริหารโครงการ)
+
+**คำสั่ง:** `python -m app.main --cli "การเดินทาง_5_ระยะของโปรเจกต์.mp4" --output-dir output\real_thai` → **EXIT 0**
+
+**ขั้นตอนที่พิสูจน์ใน run นี้:**
+
+| ขั้นตอน | ผล |
+|---|---|
+| Probe (ffprobe) | ผ่าน — ชื่อไฟล์ไทย decode ถูกต้อง (หลังแก้บั๊ก #15) |
+| Extract audio | 382.4s → WAV |
+| STT (faster-whisper small, CPU int8) | VAD filter removal 2.7s; **Detected language 'th' p=1.00** |
+| Summarize (Open WebUI live) | 2 POST `/api/chat/completions` → **200 OK** ทั้งคู่ |
+| Export | `output\real_thai\การเดินทาง_5_ระยะของโปรเจกต์_c8a8424388ed.md` (29,288 bytes, 222 บรรทัด) + `video_links.json` |
+| Artifacts (DB) | `transcript_json`, `chapter_json`, `markdown` persist ของ job `job_a43963d2` (completed) |
+
+**คุณภาพ output (ตรวจแล้ว):**
+
+- **โครงสร้างครบตาม template**: frontmatter (video_id/filename/duration/language/provider/model) + สรุปภาพรวม + สิ่งที่จะได้เรียนรู้ + เนื้อหาตามช่วงเวลา (8 chapters) + สรุปสิ่งสำคัญ + ศัพท์สำคัญ (9 รายการ) + ข้อจำกัดและประเด็นที่ควรตรวจสอบ
+- **Deep-links ถูกต้องทั้ง 8**: `videomd://open?id=vid_84d096cfc8a8424388ed&t=...` — id ตรง DB, t = 0/48/79/134/156/236/285/365 (ทั้งหมด ≤ 382s, มาจาก segment จริง ไม่แต่ง), แต่ละ chapter มี `<!-- source segments: x-y -->`
+- **ศัพท์เทคนิคคงอยู่ (AC-02)**: SOW (Statement of Work), Stakeholder Register, SWOT Analysis, Project Charter, Scope Statement, EVM, CCB, QC — คงเป็นอังกฤษในประโยคไทย + มีคำอธิบายไทยกำกับ; รวมศัพท์ไทย "ไฟเขียว"
+- **Grounded behavior ทำงาน (AC-02 ครึ่งหลัง)**: 12 จุด `[ต้องตรวจสอบจากวิดีโอ]`; section ข้อจำกัดระบุถ้อยคำที่ไม่ชัดจริงจาก transcript ("จากการมีประสบการณ์มาได้ดี", "สร้างรากฐานราคาที่แข็งแกร่งขึ้น") — **ไม่แต่งเนื้อหาแทน**
+- **Sanitizer ทำงาน**: garble chars (CJK/ไซริลลิก) = **0** ในไฟล์ output (โมเดล live เคย leak ใน run ก่อน ๆ — garble-strip กันได้สำเร็จ)
+- **Security**: `video_links.json` เก็บเฉพาะ filename (ไม่มี absolute path)
+
+**Quality caveats (ตามตรง):** โมเดล `small` บน CPU ถอดเสียงบางช่วงไม่ครบถ้วน ("โปรเจก" ขาด "ต์" หลายจุด, ประโยคบางส่วนไม่ชัด) — เป็นข้อจำกัดของโมเดล ไม่ใช่ pipeline bug; กลไก flag/ข้อจำกัดครอบคลุมจุดเหล่านั้นแล้ว; ถ้าต้องการ accuracy สูงขึ้น ใช้โมเดล `medium`/`large-v3` (config `stt_model`)
+
+**Job history ใน DB:** job แรกของวิดีโอนี้ = `failed` (บั๊ก #15 cp874 — error ถูกบันทึกไว้), job ตามมา = `completed` — พิสูจน์ error persistence ด้วย
+
+## 5f. หลักฐาน build + install/uninstall จริง (T501/T504, 2026-12-11)
+
+**Build (PyInstaller onedir):** `dist/VideoToMarkdownAI/` = 1366.2 MB (exe 65 MB) — bundle templates + ffmpeg/ffprobe ใน `_internal`; ไม่ bundle torch (ไม่ถูก import), ffplay, model; `--selftest` rc=0 (import chains + template + ffmpeg resolve จาก `_MEIPASS`), invalid-URI rc=2
+
+**Install จริง (`scripts\install.ps1`):**
+
+| จุดตรวจ | ผล |
+|---|---|
+| Copy → `%LOCALAPPDATA%\Programs\VideoToMarkdownAI` | OK |
+| Start Menu shortcut | OK |
+| `--register-protocol` (HKCU) | rc=0; owner=`VideoToMarkdownAI`; command=`"...Programs\VideoToMarkdownAI\VideoToMarkdownAI.exe" --open-url "%1"` |
+| Post-install selftest (exe ที่ติดตั้ง) | rc=0 |
+| Invalid URI ผ่าน exe ที่ติดตั้ง | rc=2 (contract ถูก) |
+| **OS deep link ผ่าน exe ที่ติดตั้ง** | `Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"` → ShellExecute → HKCU → exe ที่ติดตั้ง → mpv เปิดจริง (ยืนยันด้วย process list แล้วปิด) |
+
+**Uninstall จริง (`scripts\uninstall.ps1`):** rc=0; registry `videomd` key **หาย**; install dir **หาย**; shortcut **หาย**; `%LOCALAPPDATA%\VideoToMarkdownAI` (config/DB/data) **ยังอยู่** (default ไม่ purge)
+
+**Upgrade scenario:** รัน `install.ps1` ซ้ำ → ไฟล์ถูกแทน + registry re-point + owner marker กลับมา — OK
+
+**หมายเหตุ tooling:** PowerShell `&` ไม่รอ GUI-subsystem exe → smoke/install scripts ใช้ `Start-Process -Wait -PassThru` ทั้งหมด (บั๊ก #18)
+
+## 5g. หลักฐาน live: visual enrichment (T407, 2026-12-12)
+
+**Probe — model live รับ image input หรือไม่:** ส่งเฟรมสังเคราะห์ (fixture tone — ไม่ใช่เนื้อหาส่วนตัว) ผ่าน OpenAI vision message format (`image_url` + base64 data-URI) ไปที่ `https://172.29.84.14` model `vllm/Qwen/Qwen4-35B-A3B-FP8` → **HTTP 200 + คำอธิบายภาพจริง** ("ภาพสีดำทั้งหมด ไม่เห็นรายละเอียดหรือวัตถุใดๆ ชัดเจน" — ตรงกับเฟรม solid color จริง) → model รองรับ vision
+
+**Full pipeline run (vision เปิด, privacy approved — รันกับ config ในหน่วยความจำเท่านั้น ไม่แก้ config.json ของผู้ใช้ + SQLite DB ชั่วคราว):**
+
+| จุดตรวจ | ผล |
+|---|---|
+| วิดีโอ | `การเดินทาง_5_ระยะของโปรเจกต์.mp4` (382s — สไลด์ + ไทย/อังกฤษปน; วิดีโอเดียวกับที่ผู้ใช้อนุมัติให้รัน live ใน §5e) |
+| Elapsed | 585.5s (STT CPU int8 + vision calls + summarize) |
+| Output | `output/live_vision_demo/การเดินทาง_5_ระยะของโปรเจกต์_8e4d481aba5b.md` (43,908 bytes) |
+| Frames | 4 เฟรมบนดิสก์ (`*_frames/frame_0000..0003.jpg`), 4 image refs ใน .md — **relative ทั้งสิ้น, missing = 0** |
+| Evidence grounding | คำอธิบายตรงเนื้อหาสไลด์จริง: สไลด์ "ระยะที่ 3" สีเขียวมรกต/teal + compass N/E/S/W + กล่อง EVM/CCB/Risk Monitoring/QC + ป้าย "NotebookLM" มุมล่างขวา (ตรวจเทียบเฟรมจริง — ไม่ใช่เนื้อหาแต่ง) |
+| Unmatched frames | 1 เฟรม (t=00:03:44) ตกเป็น unmatched → ไป section "ภาพเฟรมที่ไม่ผูกกับบทใด" — **ไม่ถูกยัดเข้าบท** (กติกา T403 ทำงานกับของจริง) |
+| Review markers | OCR ไม่ชัด → `[ต้องตรวจสอบจากวิดีโอ]` ปรากฏใน evidence notes + limitations |
+| Review questions (T406) | 6 ข้อจากเนื้อหาจริง (เช่น "EVM, CCB และ QC ... มีหน้าที่ต่างกันอย่างไร?") |
+| Garble | CJK = 0, Cyrillic = 0 (sanitizer + prompt rule ทำงานกับโมเดลเดียวกับที่เคย leak ใน §5b) |
+| Source video | ไม่ถูกแตะ (ffmpeg อ่านอย่างเดียว) |
+
+**ข้อจำกัดที่บันทึกไว้ตรง ๆ:**
+- วิดีโอนี้ไม่มี **code screenshot** — ทาง `contains_code → needs_review` ยังพิสูจน์ด้วย unit tests เท่านั้น (`test_vision.py`, `test_vision_merge.py`); ยังไม่มี live evidence กับเฟรมโค้ดจริง
+- ประเมินด้วยวิดีโอ 1 เรื่อง (ไม่ใช่หลายสไตล์/หลาย provider) — coverage เพิ่มได้เมื่อผู้ใช้ให้วิดีโอเพิ่ม
+- ผลรันเต็มเก็บไว้ที่ `output/live_vision_demo/` (รวมโฟลเดอร์เฟรม) เพื่อตรวจเองได้
+
+## 5h. หลักฐาน manual GUI check (2026-12-14 — T503/T305/T114/T202)
+
+รัน GUI จริงใน sandbox (`LOCALAPPDATA` ชั่วคราว แยกจากข้อมูลจริง + DB/shards ของตัวเอง, API key ว่าง — ไม่แตะ Credential Manager ของ Windows user) — ผู้ใช้กดเองทุกปุ่ม ผมตรวจหลักฐานบนดิสก์/DB/log หลังทุกขั้นตอน:
+
+| งาน | ผล | หลักฐาน |
+|---|---|---|
+| T503 first-run wizard | **VERIFIED** | ผู้ใช้ผ่านหน้า 1–3 + Test Connection + Finish สำเร็จ → sandbox `config.json` ถูกบันทึกครบ (provider/model/values) |
+| T305 queue worker (fail path) | **VERIFIED** | ตั้ง `base_url` ชี้ server ที่ไปไม่ถึง → กด Start → job `…0000000000002` → Error column `E_PROVIDER_UNREACHABLE` + ข้อความไทย; DB ยืนยัน `state=failed` + `error_code` |
+| (bonus) T305 live end-to-end | **VERIFIED** | รันจริงกับ provider จริง: STT ไทย p=0.96 + 2× POST `/api/chat/completions` 200 OK → job completed + output `.md` จริง |
+| T114 preview edit-save (AC-18) | **VERIFIED** | แก้ข้อความ → "บันทึก (ยืนยันการเขียนทับ)" → dialog ยืนยัน → เฉพาะ disposable copy เปลี่ยน (mtime +22 bytes), ไฟล์อื่นไม่แตะ |
+| T202 relink | **VERIFIED** | mpv เปิดไฟล์จริง (screenshot) → rename ไฟล์ → กดเปิดซ้ำ → dialog Relink → เลือกไฟล์ใหม่ → DB อัปเดต path เป็นไฟล์ที่มีจริง |
+
+ระหว่างทางพบบั๊ก #22–#28 (บันทึกใน §6) — ทั้งหมดแก้แล้วพร้อม regression tests; findings ที่ไม่ถือเป็นบั๊ก (candidate improvements): ไม่มี dialog เฉพาะ provider-failure (error อยู่ในตาราง), warning "เปิดวิดีโอไม่สำเร็จ (code 3)" เด้งหลัง relink สำเร็จ (misleading), ช่อง key ใน wizard เป็นจุดแสดงจุดแต่ค่าไม่ถูกส่งเข้า log/config
+
+## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
+
+1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน
+2. `build_link` ปฏิเสธ finite seconds ทุกค่า (inverted check) → `math.isfinite`
+3. `AppConfig.load()` ข้าม `VIDEOMD_PROFILE` env override เมื่อไม่มีไฟล์ config
+4. `OpenWebUIProvider` ไม่ส่ง Bearer headers ที่สร้างไว้
+5. `validate_overview` ปน glossary warnings ลง `limitations` ที่ผู้ใช้เห็น
+6. `_run_cli` สาขา mock ส่ง provider=None → pipeline fail (แก้: สร้าง MockProvider)
+7. Frontmatter title ถูก markdown-escape → YAML parse ผิด (แก้: raw ใน YAML, escape เฉพาะ heading)
+8. Template footer italic ปิดผิดตำแหน่ง
+9. OpenRouter hardcode endpoint ทั้งที่ validation บังคับ base_url + 401 ไม่ map เป็น auth error
+10. **CLI รัน STT ไม่เจอโมเดลในเครื่อง** — ชื่อ `small` ไม่ resolve ไป `tools/models/faster-whisper-small/` (faster-whisper พยายามดึงจาก Hub) → เพิ่ม `resolve_local_model` (local-first) + tests 3
+11. **Prompt มี garble ปน + token หาย** — แก้ prompt ครั้งหนึ่งมีตัวอักษรจีน/ไซริลลิกปน และ token `CHAPTERS_JSON`/`OVERVIEW_JSON` หาย → MockProvider dispatch พัง (3 e2e tests fail) → เขียน prompts ใหม่ + `tests/unit/test_prompts.py` (4 tests: dispatch tokens, markers, garble-free)
+12. **โมเดล live leaking CJK/ไซริลลิก** เข้า output ไทย (พบใน `output/live_demo` ครั้งแรก: มีตัวอักษรจีนปนกลางประโยคไทย + คำไซริลลิกปนใน summary) → (ก) เพิ่มกฎ script-purity ใน system prompt (ข) `sanitize_ai_text` strip script ranges ที่ encoding guard flag (defense in depth) + tests 3 — output ใหม่: 0 suspects
+13. **Template footer double backtick** — `{% if summary_model %}` มี backtick เกิน → `` `openwebui`` `` เมื่อมี model (live run พบ; mock tests ไม่เจอเพราะ model_id ว่าง) → แก้ template + regression test (มี/ไม่มี model, backtick balanced)
+14. **Sample generator ใช้ uuid4** → filename เปลี่ยนทุกครั้งที่ regenerate, artifact เก่าค้างใน `docs/samples/` → pin `FIXED_VIDEO_ID` + ลบของเก่าก่อนสร้าง (filename now stable: `sample_tone_6s_000000000001.md`)
+15. **Thai filename ทำลาย subprocess media calls** (พบจริงจาก `การเดินทาง_5_ระยะของโปรเจกต์.mp4`): `subprocess.run(..., text=True)` ไม่ระบุ encoding → decode stderr ของ ffprobe/ffmpeg ด้วย cp874 (locale ไทย) → `UnicodeDecodeError` ใน reader thread → stdout เป็น `None` → JSON parse ล้ม (`E_UNKNOWN`) → แก้ `app/media/probe.py` + `app/media/ffmpeg.py` เป็น `encoding="utf-8", errors="replace"` + regression tests 2 ตัว (Thai filename ทั้ง probe และ extract) — `tests/unit/test_media.py` 9 passed
+16. **mpv argv มี phantom option `--no-video-title-show`** (พบเมื่อติดตั้ง mpv 0.42.0 จริง): option นี้ไม่มีใน mpv → `Fatal error` rc=1 ทุกครั้งการ launch; unit tests เดิมผ่านเพราะใช้ fake exe (cmd.exe) ที่ไม่ validate option → แก้: ตัด flag ออก +docstring ระบุเวอร์ชันที่ verify แล้ว (`docs/TEST_REPORT.md` §5d)
+17. **`cloud_opt_in` ของ OpenRouter ไม่ถูกบังคับที่ config level** (พบโดย `scripts/security_fuzz.py` §9.4): เดิมบังคับแค่ที่ provider layer — config ที่ไม่มี opt-in ผ่าน `validate_for_use()` ได้ → เพิ่ม fail-fast ใน `ProviderConfig.validate_for_use()` + regression test `test_openrouter_requires_explicit_cloud_opt_in` (บังคับ 2 ชั้น)
+18. **วัด exit code ของ windowed exe ผิดใน PowerShell** (พบระหว่าง T501 smoke test): `& exe` ของ PowerShell **ไม่รอ** GUI-subsystem process → `$LASTEXITCODE` เป็นค่าเก่า (false result) → แก้ `build_windows.ps1`/`install.ps1`/`uninstall.ps1` ใช้ `Start-Process -Wait -PassThru` ทุกครั้งที่เรียก exe ที่ build แบบ `--windowed`
+19. **PS 5.1 parse `.ps1` เป็น ANSI เมื่อไม่มี BOM** (พบระหว่าง T501): อักขระ non-ASCII (em dash) ใน build script ทำให้ parse error ทั้งไฟล์ → กติกา: `.ps1` ทั้งหมด ASCII-only (คอมเมนต์/ข้อความภาษาอังกฤษ), ข้อความไทยอยู่ใน Python/Qt layer
+20. **การแทรก `VisionConfig` ทำ `ProviderConfig.validate_for_use` หาย** (พบระหว่าง T402, Phase 4): แก้ `app/core/config.py` โดยวาง block ใหม่ทับ → validation (base_url scheme, HTTP opt-in, model_id, openrouter cloud opt-in) หายไปเงียบ ๆ → 37 tests ตก → กู้คืน method + regression tests ใน `test_config.py`
+21. **State `visualizing` ชน CHECK constraint ใน SQLite schema** (พบระหว่าง T405 integration): `JOB_STATES` เพิ่มค่าใหม่ไม่ได้เพราะ schema เดิมมี CHECK listing states — table-recreation migration มีต้นทุนเกินจำเป็น → ตัดสินใจให้ vision stage reuse state `"summarizing"` (progress 0.85) แทน
+22. **First-run wizard crash ตอนกด Finish** (พบจริงใน manual GUI check 2026-12-14, T503): `wizard.exec() != wizard.Accepted` — PySide6 6.12 (Qt 6.12) ตัด inherited enum access ผ่าน instance (`QDialog.Accepted`) → `AttributeError: 'Wizard' object has no attribute 'Accepted'` → config ไม่ถูกบันทึก เงียบ ๆ (caught ใน `_run_gui`) → แก้เป็น scoped `QtWidgets.QWizard.DialogCode.Accepted` + regression test `test_run_wizard_rejected_path_does_not_crash` (fake wizard ไม่มี attribute `Accepted` เหมือนของจริง — ยืนยันทั้ง path Rejected/Accepted ไม่ crash); probe ยืนยันแล้วว่า `QMessageBox.Yes` (unscoped, own-class) ยังใช้ได้ → `markdown_preview.py`/`import_dialog.py` ปลอดภัย
+23. **ข้อความ Test Connection misleading ตอน TLS fail** (พบใน manual check เดียวกัน): sandbox ไม่มี `ca_bundle_path` → self-signed cert ของ Open WebUI Local CA verify ไม่ผ่าน → `health_check` return False → แสดง "provider ตอบไม่ใช่ 200" ซึ่งเข้าใจผิด (ไม่ใช่เรื่อง status code) → (ก) แก้ข้อความใน wizard เป็น "... หรือเชื่อมต่อ/TLS ล้มเหลว (ตรวจ base_url, cert/CA ของ server, key หรือ service)" (ข) **เพิ่มช่อง "CA bundle (TLS/cert)" + ปุ่มเลือกไฟล์ในหน้า provider ของ wizard** — verify แล้วว่าใส่ `certs/openwebui_local_ca.pem` แล้ว health_check = True กับ server จริง; `WizardResult.apply` Carry `ca_bundle_path` มาพร้อม provider (ทดสอบใน `test_apply_sets_all_fields`)
+24. **`AppConfig.save()` ไม่สร้างโฟลเดอร์ปลายทาง** (พบระหว่างแก้ #22): ถ้า `app_data_dir()` ยังไม่เกิด (เช่น GUI flow ที่ไม่เรียก `setup_logging` ก่อน) `write_text` จะ `FileNotFoundError` → เพิ่ม `config_path.parent.mkdir(parents=True, exist_ok=True)` ใน `save()` + regression test (save ลง path ที่ nested ยังไม่มีโฟลเดอร์)
+25. **หน้า Settings ทำ `ca_bundle_path` หาย + ไม่มีช่องให้กรอก** (พบใน manual check 2026-12-14 — ผู้ใช้กด Test Connection ที่หน้า Settings ไม่ผ่านแม้ใช้ server จริง): `_current_config()` ไม่รวม `ca_bundle_path` → ทุกครั้งที่ผู้ใช้กด "บันทึกการตั้งค่า" ค่า CA ใน config ถูก overwrite เป็นว่าง + UI ไม่มีช่องกรอก → เพิ่มช่อง "CA bundle (TLS/cert)" + ปุ่มเลือกไฟล์ (เหมือน wizard) + รวม field ใน `_current_config`/`_load_provider` + แก้ข้อความ fail ให้ครอบคลุม TLS + regression tests 2 ตัว (`tests/unit/test_provider_settings.py`)
+26. **หน้า Settings ไม่ pre-select provider ตาม config** (พบระหว่างเขียน test ของ #25): combo แสดงตัวแรกตามลำดับ `known_provider_ids()` (lmstudio) ไม่ใช่ `cfg.provider.provider_id` → ผู้ใช้ที่เปิดหน้ามาแล้วยกดบันทึกทันทีจะ **overwrite config ด้วย provider ผิด + ฟิลด์ว่าง** → แก้: `findData(cfg.provider.provider_id)` + `setCurrentIndex` ตอนสร้างหน้า + regression test
+27. **ปุ่ม "เริ่มงานที่รอ" crash ทันที** (พบใน manual check 2026-12-14 — T305): `'QueueWorker' object has no attribute 'start'` + `'Signal' object has no attribute 'connect'` — PySide6 6.12 (Qt 6.12) ตัด inherited `QThread.start()`/`isRunning()` ออกจาก `QRunnable` instance (และ Signal ที่ประกาศบน QRunnable ก็ไม่ถูก bind — เข้าถึง `.connect`/`.emit` ทำให้ process crash ทันที) → แก้: schedule ผ่าน `QtCore.QThreadPool.globalInstance().start(worker)` + `QueueWorker.finished_all` เปลี่ยนจาก Qt Signal เป็น `_FinishedCallback` (plain object, `connect()`/`call()`) + `wait_finished()` (threading.Event) สำหรับตรวจว่าจบหรือยัง + `QueuePage` track worker เองด้วย list (ไม่มี `isActive()` แล้ว) + mock provider สร้างใน worker เองเมื่อ cfg เป็น mock (ไม่ผ่าน manager registry) + regression tests 2 ตัว (`tests/unit/test_queue_worker.py`: พิสูจน์ absence ของ `.start`, กด Start จริงแล้ว job รันครบ stage → completed)
+28. **กด "เปิด output" แล้วดูไม่มีอะไรเกิดขึ้น** (พบใน manual check 2026-12-14 — T114): `open_output` เชื่อมตรงเข้า `preview_page.load_file` เท่านั้น — ไฟล์ถูกโหลดเข้า `PreviewPage` ซึ่งอยู่ใน stack แต่ **nav ไม่สลับหน้า** (preview อยู่ใต้ nav item "Completed") → ผู้ใช้ยืนหน้า Queue จึงไม่เห็นอะไรเลย → แก้: `_on_open_output()` โหลดแล้ว `nav.setCurrentRow(stack.indexOf(preview_page))` + regression test `test_main_window_open_output.py` (กดปุ่มจริง → nav สลับ + editor มีเนื้อหา)
+29. **ระหว่าง STT ยาว ๆ ไม่เห็นความคืบหน้าเลย + ปุ่มยัง Active กดซ้ำได้** (พบใน manual use 2026-12-14 — ผู้ใช้รันวิดีโอ ~17:50 จริง): ต้นเหตุ 2 ชั้น — (ก) `whisper_engine` เรียก `progress_callback` จริงทุก ~0.5s แต่ `pipeline.stt_progress` แค่เรียก callback ในหน่วยความจำ **ไม่ persist ลง DB** → ตาราง Queue (refresh ทุก 2s) เห็น 0% ค้างทั้งช่วง + (ข) `QueuePage` ไม่มี gating ใดๆ — Start/Retry กดย้ำได้ระหว่างรัน, ปุ่มเปิด output/วิดีโอ/ยกเลิก enabled แม้ไม่ได้เลือกแถว → แก้: `stt_progress` เขียน `jobs.set_state(job_id, "transcribing", frac)` ลง DB ตรง ๆ; คอลัมน์ Progress เปลี่ยนเป็น `QProgressBar` จริง + "%"; แถว running tint พื้น `#EFE9F8`; status line บนหัวตารางบอก "กำลังทำงาน: <ไฟล์> — <stage> <pct>%"; `_update_buttons()` ปิด Start/Retry ระหว่างมี worker (`wait_finished(0)`) ปิดทันทีหลังกด Start (ไม่รอ refresh) และปุ่มเปิด/ยกเลิกต้องเลือกแถวก่อน + regression tests 2 ตัว (`tests/unit/test_queue_progress_ui.py`)
+30. **Job ล้ม HTTP 405 จาก `api_prefix` + ข้อความ error/placeholder misleading** (พบใน manual use 2026-12-14 — ผู้ใช้รันวิดีโอ 10:57 จริง, STT ผ่าน แต่ summarize ล้ม): config มี `api_prefix: "/open-webui"` (likely พิมพ์ตาม placeholder เดิมของช่อง "API prefix" ที่ขึ้น "(เช่น /open-webui)") → provider สร้าง URL `https://172.29.84.14/open-webui/api/chat/completions` → server (ซึ่ง serve API ที่ root —พิสูจน์แล้วจาก 200 OK เดิม) ตอบ **405 Method Not Allowed** → job `job_9b15c831…` fail `E_PROVIDER_CONFIG`; ยิ่งทำให้เข้าใจผิด ข้อความ `ProviderConfigError` เดิม "การตั้งค่า provider **ไม่ครบถ้วน**" ทั้งที่ค่าครบแต่**ผิด** → แก้ 3 ชั้น: (ก) revert config จริง `api_prefix → ""` + verify `health_check()=True` + `list_models()` เห็น `vllm/Qwen/Qwen4-35B-A3B-FP8`; (ข) placeholder ช่อง API prefix เป็น "เว้นว่างไว้ — กรอกเฉพาะเมื่อ server อยู่ใต้ subpath"; (ค) ข้อความ `ProviderConfigError` เป็น "การตั้งค่า provider ผิด/ไม่ครบ — ตรวจ base_url, API prefix, Model หรือที่อยู่ server"; หมายเหตุ: แอป exit code 1 หลัง job ล้ม — ไม่มี traceback ใน stderr/log และไม่มี crash ใน Windows Event Log (น่าจะเป็นจากการปิด/kill ด้วย Task Manager — ไม่มีหลักฐาน crash)
+31. **กด Retry/Start แล้วทั้งหน้าต่างค้าง (Not Responding) — deadlock Qt ข้าม thread** (พบใน manual use 2026-12-14 บน exe ที่ติดตั้งจริง): ผู้ใช้กด Retry → นาฬิกาทราย + หน้าต่าง "(Not Responding)" ค้างถาวร; หลักฐาน: process CPU รวม ~1.2s (ไม่ทำงานเลย), DB ไม่ขยับ, app.log ไม่มี entry ใหม่ = GUI thread บล็อกบน lock ไม่ใช่ busy-loop → ต้นเหตุ: `QueueWorker.run()` ปิดท้ายด้วย `finished_all.call()` ซึ่งต่อตรงเข้า `self.refresh` (queue_view) → **refresh() วิ่งบน worker thread** และแตะ widget (`setRowCount/setItem/setCellWidget`) ข้าม thread affinity → Qt internal lock deadlock; event ถัดไปของ GUI thread (timer refresh/คลิกผู้ใช้) รอ lock เดียวกัน → ทั้งสอง thread ค้าง → แก้: เพิ่ม `_RefreshBridge(QtCore.QObject)` + `Signal refresh_now` — worker เรียก `bridge.refresh_now.emit` (emit จาก thread ไหนก็ได้ Qt จะ queue การเรียก receiver ไป GUI thread อัตโนมัติ) + regression test `tests/unit/test_queue_thread_bridge.py` (spy thread ident ของ refresh ยืนยันวิ่งบน GUI thread เท่านั้น); บทเรียน: callback object ของ bug #27 แก้ปัญหา Signal-unbind แต่ทำ callback ข้าม thread โดยไม่ได้ marshal กลับ GUI thread
+32. **Job STT ล้มทุกตัวใน exe ที่ติดตั้ง — `ONNXRuntimeError NO_SUCHFILE silero_vad_v6.onnx`** (พบ 2026-12-14 หลังแก้ #31 ผู้ใช้กด Retry → GUI ไม่ค้างแล้วแต่ job ล้มทันที): faster-whisper 1.2.1 `vad.py` resolve asset ผ่าน `get_assets_path()` = `dirname(__file__) + "/assets"` → ใน frozen exe ชี้ `_internal\faster_whisper\assets\silero_vad_v6.onnx` แต่ PyInstaller **ไม่ bundle `.onnx` data files** ให้เอง (ไม่มี hook ของ faster_whisper; build args มีแต่ `--collect-data tokenizers`) → โฟลเดอร์ `_internal\faster_whisper` ไม่มีอยู่เลย (โมดูลอยู่ใน PYZ, `__file__` ชี้-path-ที่ไม่มีดิสก์) → แก้ 2 ชั้น: (ก) `build_windows.ps1` เพิ่ม `--collect-data faster_whisper` (bundle asset จริง) + hotfix copy asset เข้า exe ที่ติดตั้งให้ผู้ใช้ใช้ต่อได้ทันที; (ข) `_run_selftest()` ตรวจ `silero_vad_v6.onnx` ผ่าน `get_assets_path()` — ขาด = FAIL → build smoke gate จับบั๊กแบบนี้ก่อนติดตั้งทุกครั้ง + regression 3 ตัว (`tests/unit/test_build_vad_assets.py`: selftest FAIL/PASS สองทางโดย monkeypatch + guard ข้อความในสคริปต์ build); บทเรียน: dependency ที่มี data files (`.onnx`/`.yaml`/`.json`) ต้องตรวจ explicit ว่าถูก collect ใน bundle — import ผ่านแต่ data หาย = crash ตอน runtime เท่านั้น
+33. **คอลัมน์ 5 (Provider/Model) ในตาราง Queue แสดงแค่ "/" บนงานจากคิว GUI** (พบ 2026-12-14 หลังผู้ใช้ยืนยันปุ่มลบงานใช้ได้แล้ว — ผู้ใช้: "ทำไมช่องที่ 5 จึงมีแค่ /"): งาน 2 ตัวล่าสุด (`4248a58e`, `4163b60a`) `provider_id`/`model_id` = NULL ใน DB ขณะที่งานเก่า (11 ธ.ค. สร้างผ่าน pipeline ตรง) มีค่าครบ → ต้นเหตุ: `ImportPage._enqueue()` เรียก `jobs.create(vid)` ไม่ส่ง provider/model (ทั้งที่หน้ามี `self.cfg`) + `run_pipeline()` ใช้ job ที่มีอยู่แล้ว (`jobs.get(job_id)`) โดยไม่ backfill + UI render `f"{None or ''}/{None or ''}"` = "/" → แก้ 3 ชั้น: (ก) `import_dialog.py` สร้าง job พร้อม `provider_id`/`model_id` จาก cfg; (ข) `pipeline.py` — job เดิมที่ขาด provider/model บันทึก provider ที่รันจริงกลับตอนเริ่มรัน (ข้อมูลเก่าที่รันแล้วได้แก้ไปด้วย); (ค) `queue_view.py` — ค่าว่างแสดง "ไม่ระบุ" ไม่ใช่ "/"; regression 3 ตัว (`tests/unit/test_job_provider_display.py` 2 + `test_pipeline_e2e.py::test_pipeline_backfills_provider_for_gui_created_job` 1); data repair: 2 แถวเก่าใน DB ผู้ใช้ backfill เป็น openwebui (หลักฐาน: job รันเสร็จผ่าน openwebui จริง — log 200 OK); บทเรียน: ช่องข้อมูลที่ nullable ต้องมี display fallback ที่อ่านง่ายเสมอ + จุดสร้าง record ทุกเส้นทางต้องกรอกฟิลด์สำคัญให้ครบ
+
+## 7. วิธีรันซ้ำ
+
+```powershell
+cd D:\VideoToMarkdownAI
+.\.venv\Scripts\Activate.ps1
+python -m pytest                     # ทั้ง suite (~20s; รวม real-STT tests)
+python -m pytest tests -q --ignore=tests/integration/test_whisper_real.py   # ไม่รันโมเดล (~3s)
+python -m ruff check app scripts tests
+python scripts\check_encoding.py
+python scripts\make_sample_output.py   # สร้างตัวอย่าง .md ใหม่ (real pipeline + fixture, filename คงที่)
+python scripts\live_provider_test.py --generate   # live test Open WebUI (ต้องมี key ใน Credential Manager + config ชี้ base_url/CA)
+```
+
+หมายเหตุ: real-STT tests ข้ามอัตโนมัติถ้า `tools/models/faster-whisper-small/model.bin` ไม่มี; protocol-registration tests ข้ามถ้า `videomd://` ถูก register โดยแอปอื่นแล้ว (ไม่กวน registration ต่างถิ่น)

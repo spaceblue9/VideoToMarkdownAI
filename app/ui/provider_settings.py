@@ -1,0 +1,247 @@
+"""Provider settings page — เลือก provider, base URL, key (vault), models, test."""
+from __future__ import annotations
+
+from PySide6 import QtWidgets
+
+from ..core.config import AppConfig, ProviderConfig
+from ..core.errors import AppError
+from ..providers.manager import create_provider, known_provider_ids
+from ..storage import secrets
+
+PROVIDER_LABELS = {
+    "openwebui": "Open WebUI (หน่วยงาน) — P0",
+    "ollama": "Ollama (local)",
+    "lmstudio": "LM Studio (local)",
+    "openrouter": "OpenRouter (cloud — ต้อง opt-in)",
+}
+
+
+class ProviderSettingsPage(QtWidgets.QWidget):
+    def __init__(self, cfg: AppConfig):
+        super().__init__()
+        self.cfg = cfg
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 24)
+        lay.setSpacing(12)
+        h = QtWidgets.QLabel("ตั้งค่า AI Provider")
+        h.setObjectName("h2")
+        lay.addWidget(h)
+        hint = QtWidgets.QLabel(
+            "API key เก็บใน Windows Credential Manager เท่านั้น — ไม่อยู่ใน config/log/export")
+        hint.setObjectName("hint")
+        lay.addWidget(hint)
+
+        form = QtWidgets.QFormLayout()
+        self.provider = QtWidgets.QComboBox()
+        for pid in known_provider_ids():
+            self.provider.addItem(PROVIDER_LABELS.get(pid, pid), pid)
+        # บั๊ก #26: เดิมไม่ pre-select ตาม cfg.provider — เปิดหน้ามาจะโชว์ตัวแรก
+        # (lmstudio) และถ้าผู้ใช้กดบันทึกโดยไม่แตะ combo จะ overwrite config ด้วย
+        # provider ผิด + ฟิลด์ว่าง
+        idx = self.provider.findData(cfg.provider.provider_id)
+        if idx >= 0:
+            self.provider.setCurrentIndex(idx)
+        self.base_url = QtWidgets.QLineEdit()
+        self.api_prefix = QtWidgets.QLineEdit()
+        # incident 2026-12-14: placeholder เดิม "(เช่น /open-webui)" ชวนให้กรอก →
+        # server ที่ serve API ที่ root ตอบ 405 → job ล้ม; เปลี่ยนเป็นถ้อยคำที่เป็นกลาง
+        self.api_prefix.setPlaceholderText("เว้นว่างไว้ — กรอกเฉพาะเมื่อ server อยู่ใต้ subpath")
+        self.model = QtWidgets.QLineEdit()
+        self.ca = QtWidgets.QLineEdit()
+        ca_btn = QtWidgets.QPushButton("เลือกไฟล์…")
+        ca_btn.clicked.connect(self._pick_ca)
+        ca_row = QtWidgets.QHBoxLayout()
+        ca_row.addWidget(self.ca)
+        ca_row.addWidget(ca_btn)
+        ca_w = QtWidgets.QWidget()
+        ca_w.setLayout(ca_row)
+        self.key_edit = QtWidgets.QLineEdit()
+        self.key_edit.setEchoMode(QtWidgets.QLineEdit.Password)
+        self.key_edit.setPlaceholderText("•••••• (เก็บใน vault)")
+        self.timeout = QtWidgets.QDoubleSpinBox()
+        self.timeout.setRange(5, 600)
+        self.timeout.setValue(cfg.provider.timeout_seconds)
+        self.cloud_optin = QtWidgets.QCheckBox("ยืนยันว่าเข้าใจว่า OpenRouter ส่งข้อมูลออก cloud (cost/privacy)")
+        self.allow_http = QtWidgets.QCheckBox("อนุญาต HTTP ไม่เข้ารหัส (เฉพาะ local host ตาม policy)")
+        form.addRow("Provider:", self.provider)
+        form.addRow("Base URL:", self.base_url)
+        form.addRow("API prefix:", self.api_prefix)
+        form.addRow("Model ID:", self.model)
+        form.addRow("CA bundle (TLS/cert):", ca_w)
+        ca_hint = QtWidgets.QLabel(
+            "จำเป็นเมื่อ server ใช้ใบรับรองลงนามเอง (เช่น Open WebUI Local CA) — เลือกไฟล์ .pem ของ CA")
+        ca_hint.setWordWrap(True)
+        form.addRow(ca_hint)
+        form.addRow("API key:", self.key_edit)
+        form.addRow("Timeout (วินาที):", self.timeout)
+        form.addRow("", self.cloud_optin)
+        form.addRow("", self.allow_http)
+        lay.addLayout(form)
+
+        btn_row = QtWidgets.QHBoxLayout()
+        btn_row.setSpacing(8)
+        self.btn_save = QtWidgets.QPushButton("บันทึกการตั้งค่า")
+        self.btn_save.setObjectName("primary")
+        self.btn_test = QtWidgets.QPushButton("Test Connection")
+        self.btn_models = QtWidgets.QPushButton("Fetch Models")
+        self.btn_test_summary = QtWidgets.QPushButton("Test Summary")
+        for b in (self.btn_save, self.btn_test, self.btn_models, self.btn_test_summary):
+            btn_row.addWidget(b)
+        btn_row.addStretch(1)
+        lay.addLayout(btn_row)
+
+        # --- T309: settings transfer (no credentials ever leave/import via file) ---
+        transfer_row = QtWidgets.QHBoxLayout()
+        self.btn_export = QtWidgets.QPushButton("Export การตั้งค่า…")
+        self.btn_import = QtWidgets.QPushButton("Import การตั้งค่า…")
+        self.btn_export.setToolTip("บันทึกค่า non-secret เป็น JSON (ไม่มี API key)")
+        self.btn_import.setToolTip(" โหลดการตั้งค่าจาก JSON (key ต้องตั้งใหม่ใน vault)")
+        transfer_row.addWidget(self.btn_export)
+        transfer_row.addWidget(self.btn_import)
+        transfer_row.addStretch(1)
+        lay.addLayout(transfer_row)
+
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumHeight(160)
+        lay.addWidget(self.log)
+        lay.addStretch(1)
+
+        self.provider.currentIndexChanged.connect(self._load_provider)
+        self.btn_save.clicked.connect(self._save)
+        self.btn_test.clicked.connect(self._test_connection)
+        self.btn_models.clicked.connect(self._fetch_models)
+        self.btn_test_summary.clicked.connect(self._test_summary)
+        self.btn_export.clicked.connect(self._export_settings)
+        self.btn_import.clicked.connect(self._import_settings)
+        self._load_provider()
+
+    # ------------------------------------------------------------------
+    # T309: settings export / import (credentials excluded by design + policy)
+    def _export_settings(self):
+        from ..core.config_transfer import export_settings
+
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Export การตั้งค่า", "videomd-settings.json", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            export_settings(self.cfg, path)
+            self._info(f"Export สำเร็จ: {path} (ไฟล์ไม่มี API key — by design + policy scan)")
+        except AppError as e:
+            self._info(f"Export ล้มเหลว: {e.user_message_th} [{e.code}]")
+
+    def _import_settings(self):
+        from dataclasses import fields as dc_fields
+
+        from ..core.config_transfer import import_settings
+
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Import การตั้งค่า", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            new_cfg, warnings = import_settings(path)
+        except AppError as e:
+            self._info(f"Import ล้มเหลว: {e.user_message_th} [{e.code}] — {e.detail}")
+            return
+        # apply in-place (keep the shared AppConfig reference used by the app)
+        for f in dc_fields(AppConfig):
+            setattr(self.cfg, f.name, getattr(new_cfg, f.name))
+        self.cfg.save()
+        self._load_provider()
+        self._info(f"Import สำเร็จจาก {path} — ตรวจแล้วและบันทึกแล้ว")
+        for w in warnings:
+            self._info(f"หมายเหตุ: {w}")
+
+    # ------------------------------------------------------------------
+    def _current_config(self) -> ProviderConfig:
+        return ProviderConfig(
+            provider_id=self.provider.currentData(),
+            base_url=self.base_url.text().strip(),
+            api_prefix=self.api_prefix.text().strip(),
+            model_id=self.model.text().strip(),
+            timeout_seconds=float(self.timeout.value()),
+            cloud_opt_in=self.cloud_optin.isChecked(),
+            allow_insecure_http=self.allow_http.isChecked(),
+            ca_bundle_path=self.ca.text().strip(),  # บั๊ก #25: เดิมทำหายตอนบันทึก
+        )
+
+    def _pick_ca(self):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "เลือกไฟล์ CA (.pem)", "", "CA certificates (*.pem *.crt);;ทุกไฟล์ (*)")
+        if f:
+            self.ca.setText(f)
+
+    def _load_provider(self):
+        pid = self.provider.currentData()
+        cur = self.cfg.provider
+        if cur.provider_id == pid:
+            self.base_url.setText(cur.base_url)
+            self.api_prefix.setText(cur.api_prefix)
+            self.model.setText(cur.model_id)
+            self.ca.setText(cur.ca_bundle_path)
+            self.timeout.setValue(cur.timeout_seconds)
+            self.cloud_optin.setChecked(cur.cloud_opt_in)
+            self.allow_http.setChecked(cur.allow_insecure_http)
+        key = secrets.get_api_key(pid) if pid else ""
+        self.key_edit.setText(key)
+        self.cloud_optin.setEnabled(pid == "openrouter")
+        self.allow_http.setEnabled(True)
+
+    def _save(self):
+        cfgp = self._current_config()
+        self.cfg.provider = cfgp
+        self.cfg.save()
+        key = self.key_edit.text()
+        if key:
+            secrets.set_api_key(cfgp.provider_id, key)
+        self._info("บันทึกการตั้งค่าแล้ว (key → Credential Manager)")
+
+    def _info(self, msg: str):
+        self.log.appendPlainText(msg)
+
+    def _provider(self):
+        return create_provider(self._current_config())
+
+    def _test_connection(self):
+        import asyncio
+
+        try:
+            p = self._provider()
+            ok = asyncio.run(p.health_check())
+            msg = ("สำเร็จ" if ok else
+                   "ไม่สำเร็จ — provider ตอบไม่ใช่ 200 หรือเชื่อมต่อ/TLS ล้มเหลว "
+                   "(ตรวจ base_url, CA bundle/cert ของ server, key หรือ service)")
+            self._info(f"Test Connection: {msg}")
+        except AppError as e:
+            self._info(f"Test Connection ล้มเหลว: {e.user_message_th} [{e.code}]")
+
+    def _fetch_models(self):
+        import asyncio
+
+        try:
+            p = self._provider()
+            models = asyncio.run(p.list_models())
+            self.model.setText(models[0] if models else "")
+            self._info(f"พบ {len(models)} models: {', '.join(models[:10])}{'…' if len(models) > 10 else ''}")
+        except AppError as e:
+            self._info(f"Fetch Models ล้มเหลว: {e.user_message_th} [{e.code}]")
+
+    def _test_summary(self):
+        import asyncio
+
+        try:
+            p = self._provider()
+
+            async def call():
+                msgs = [
+                    {"role": "system", "content": "ตอบสั้นๆ"},
+                    {"role": "user", "content": "ทักทายสั้นๆ 1 บรรทัด (ทดสอบการเชื่อมต่อ — ไม่ใช่ข้อมูลจริง)"},
+                ]
+                return await p.generate("", msgs)
+
+            text = asyncio.run(call())
+            self._info(f"Test Summary สำเร็จ: {text[:120]}")
+        except AppError as e:
+            self._info(f"Test Summary ล้มเหลว: {e.user_message_th} [{e.code}]")
