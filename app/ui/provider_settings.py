@@ -15,6 +15,15 @@ PROVIDER_LABELS = {
     "openrouter": "OpenRouter (cloud — ต้อง opt-in)",
 }
 
+# บั๊ก #34: ค่า default ต่อ provider ตอนสลับที่ยังไม่มี profile บันทึกไว้
+# (openwebui URL ขึ้นกับหน่วยงาน → ไม่มีความ general; ให้ผู้ใช้กรอกเอง)
+PROVIDER_DEFAULTS = {
+    "openwebui": {},
+    "ollama": {"base_url": "http://127.0.0.1:11434"},
+    "lmstudio": {"base_url": "http://127.0.0.1:1234"},
+    "openrouter": {"base_url": "https://openrouter.ai"},
+}
+
 
 class ProviderSettingsPage(QtWidgets.QWidget):
     def __init__(self, cfg: AppConfig):
@@ -175,23 +184,57 @@ class ProviderSettingsPage(QtWidgets.QWidget):
 
     def _load_provider(self):
         pid = self.provider.currentData()
+        # บั๊ก #34: ก่อนสลับ provider — snapshot ค่าของ provider เก่าก่อน (ไม่หาย)
+        # แล้วโหลดค่าของ provider ใหม่จาก profile/default แทนที่จะโชว์ค่าค้าง
+        prev = getattr(self, "_current_pid", None)
+        if prev and prev != pid:
+            self._snapshot(prev)
         cur = self.cfg.provider
-        if cur.provider_id == pid:
-            self.base_url.setText(cur.base_url)
-            self.api_prefix.setText(cur.api_prefix)
-            self.model.setText(cur.model_id)
-            self.ca.setText(cur.ca_bundle_path)
-            self.timeout.setValue(cur.timeout_seconds)
-            self.cloud_optin.setChecked(cur.cloud_opt_in)
-            self.allow_http.setChecked(cur.allow_insecure_http)
+        if pid == cur.provider_id:
+            src = {
+                "base_url": cur.base_url,
+                "api_prefix": cur.api_prefix,
+                "model_id": cur.model_id,
+                "ca_bundle_path": cur.ca_bundle_path,
+                "timeout_seconds": cur.timeout_seconds,
+                "cloud_opt_in": cur.cloud_opt_in,
+                "allow_insecure_http": cur.allow_insecure_http,
+            }
+        elif pid in self.cfg.provider_profiles:
+            src = {**PROVIDER_DEFAULTS.get(pid, {}), **self.cfg.provider_profiles[pid]}
+        else:
+            src = dict(PROVIDER_DEFAULTS.get(pid, {}))
+        self.base_url.setText(str(src.get("base_url", "")))
+        self.api_prefix.setText(str(src.get("api_prefix", "")))
+        self.model.setText(str(src.get("model_id", "")))
+        self.ca.setText(str(src.get("ca_bundle_path", "")))
+        if "timeout_seconds" in src:
+            self.timeout.setValue(float(src["timeout_seconds"]))
+        self.cloud_optin.setChecked(bool(src.get("cloud_opt_in", False)))
+        self.allow_http.setChecked(bool(src.get("allow_insecure_http", False)))
+        self._current_pid = pid
         key = secrets.get_api_key(pid) if pid else ""
         self.key_edit.setText(key)
         self.cloud_optin.setEnabled(pid == "openrouter")
         self.allow_http.setEnabled(True)
 
+    def _snapshot(self, pid: str):
+        """เก็บค่าบนฟอร์ม (non-secret) ของ pid ไว้ใน cfg.provider_profiles —
+        ผู้ใช้สลับ provider กลับมาค่าเดิมไม่หาย; persist ตอน _save() (cfg.save)."""
+        self.cfg.provider_profiles[pid] = {
+            "base_url": self.base_url.text().strip(),
+            "api_prefix": self.api_prefix.text().strip(),
+            "model_id": self.model.text().strip(),
+            "ca_bundle_path": self.ca.text().strip(),
+            "timeout_seconds": float(self.timeout.value()),
+            "cloud_opt_in": self.cloud_optin.isChecked(),
+            "allow_insecure_http": self.allow_http.isChecked(),
+        }
+
     def _save(self):
         cfgp = self._current_config()
         self.cfg.provider = cfgp
+        self._snapshot(cfgp.provider_id)  # บั๊ก #34: persist profile ของ provider ที่ active
         self.cfg.save()
         key = self.key_edit.text()
         if key:

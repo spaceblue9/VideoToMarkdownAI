@@ -15,11 +15,11 @@
 | Player | VLC ติดตั้ง (`C:\Program Files\VideoLAN\VLC\vlc.exe`); **mpv 0.42.0 ติดตั้งแล้ว** (`C:\Program Files\MPV Player\mpv.exe` — winget `shinchiro.mpv`) |
 | เครือข่าย | Python TLS ไป pypi/github ถูกบล็อก (WinError 10054); **มี live API test แล้ว**: Open WebUI ที่ `https://172.29.84.14` (CA: "Open WebUI Local CA" → `certs/openwebui_local_ca.pem`) |
 
-## 2. ผลรันล่าสุด (2026-12-14, ครั้งที่สิบเอ็ด — ฟีเจอร์เครื่องมือ Markdown ในหน้า Completed)
+## 2. ผลรันล่าสุด (2026-12-14, ครั้งที่สิบสอง — บั๊ก #34 สลับ Provider แล้วค่าค้างจาก provider ก่อนหน้า)
 
 ```
 > python -m pytest        (เครื่องนี้ — videomd:// ลงทะเบียนจริงอยู่)
-331 passed, 4 skipped
+333 passed, 4 skipped
 
 > python -m ruff check app scripts tests entry_videomd.py
 All checks passed!
@@ -27,6 +27,8 @@ All checks passed!
 > python scripts\check_encoding.py
 suspect chars: 0
 ```
+
+(ก่อนหน้า: 2026-12-14 ครั้งที่สิบเอ็ด = 331 + 4 หลังฟีเจอร์เครื่องมือ Markdown หน้า Completed + จัด layout ตามคำขอผู้ใช้ (เครื่องมือข้างเฟรมถูกข้าง — screenshot ตรวจก่อน ship))
 
 (ก่อนหน้า: 2026-12-14 ครั้งที่สิบ = 305 + 4 หลังบั๊ก #33 คอลัมน์ Provider/Model แสดง "/" — แก้ 3 ชั้น + data repair 2 แถวใน DB ผู้ใช้ → rebuild/reinstall/relaunch เสร็จ)
 
@@ -40,7 +42,7 @@ suspect chars: 0
 
 Skip 4 รายการ: `test_find_player_none_available` (เครื่องนี้มี VLC ติดตั้งจริง) + 3 `test_protocol_registration` (skip โดย design เมื่อ `videomd://` ถูก register อยู่ — "refusing to disturb"; ยืนยัน Suite เขียวเต็มเมื่อ unregister ครั้งล่าสุด 2026-12-11)
 
-## 3. จำนวน tests แยกไฟล์ (335 collected = 331 passed + 4 skipped)
+## 3. จำนวน tests แยกไฟล์ (337 collected = 333 passed + 4 skipped)
 
 | ไฟล์ | จำนวน | ครอบคลุม |
 |---|---|---|
@@ -79,7 +81,7 @@ Skip 4 รายการ: `test_find_player_none_available` (เครื่อ
 | tests/unit/test_config.py | 12 | AppConfig/ProviderConfig, **ไม่มี secret fields (structural)**, env override, validate_for_use (รวม regression บั๊ก #20), resolve ffmpeg |
 | tests/unit/test_provider_openrouter.py | 6 | cloud opt-in guard, default/custom base_url, Bearer header, 401 mapping |
 | tests/unit/test_whisper_engine.py | 3 | `resolve_local_model`: path passthrough, ชื่อไม่รู้จักคงเดิม, `small` → `tools/models/` |
-| tests/unit/test_provider_settings.py | 2 | **Manual check 2026-12-14**: หน้า Settings carry `ca_bundle_path` (bug #25) + pre-select provider ตาม cfg (bug #26) |
+| tests/unit/test_provider_settings.py | 4 | **Manual check 2026-12-14**: หน้า Settings carry `ca_bundle_path` (bug #25) + pre-select provider ตาม cfg (bug #26) + **สลับ provider โหลดค่าตัวเอง/สลับกลับไปค่าไม่หาย + profile survive save (bug #34)** |
 | tests/unit/test_queue_worker.py | 2 | **Manual check 2026-12-14 (bug #27)**: QRunnable ไม่มี `.start`/`isRunning` ใน PySide6 6.12 + Signal บน QRunnable ใช้ไม่ได้ → schedule ผ่าน `QThreadPool` + callback object; กด Start จริง → worker รัน pipeline ครบ stage → job completed |
 | tests/unit/test_main_window_open_output.py | 1 | **Manual check 2026-12-14 (bug #28)**: กด "เปิด output" ต้องโหลดไฟล์ + สลับ nav ไปหน้า Preview (เดิมโหลดเข้า stack แต่ไม่สลับหน้า → "ไม่มีอะไรเกิดขึ้น") |
 | tests/unit/test_theme.py | 2 | **UI refresh 2026-12-14**: pastel stylesheet selectors ครบ (`#primary/#danger/#sidenav/#card/#h2` + accent จริง) + `STATE_COLORS` ต้องครอบคลุมทุก state ใน `STATE_TH` |
@@ -317,6 +319,8 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 31. **กด Retry/Start แล้วทั้งหน้าต่างค้าง (Not Responding) — deadlock Qt ข้าม thread** (พบใน manual use 2026-12-14 บน exe ที่ติดตั้งจริง): ผู้ใช้กด Retry → นาฬิกาทราย + หน้าต่าง "(Not Responding)" ค้างถาวร; หลักฐาน: process CPU รวม ~1.2s (ไม่ทำงานเลย), DB ไม่ขยับ, app.log ไม่มี entry ใหม่ = GUI thread บล็อกบน lock ไม่ใช่ busy-loop → ต้นเหตุ: `QueueWorker.run()` ปิดท้ายด้วย `finished_all.call()` ซึ่งต่อตรงเข้า `self.refresh` (queue_view) → **refresh() วิ่งบน worker thread** และแตะ widget (`setRowCount/setItem/setCellWidget`) ข้าม thread affinity → Qt internal lock deadlock; event ถัดไปของ GUI thread (timer refresh/คลิกผู้ใช้) รอ lock เดียวกัน → ทั้งสอง thread ค้าง → แก้: เพิ่ม `_RefreshBridge(QtCore.QObject)` + `Signal refresh_now` — worker เรียก `bridge.refresh_now.emit` (emit จาก thread ไหนก็ได้ Qt จะ queue การเรียก receiver ไป GUI thread อัตโนมัติ) + regression test `tests/unit/test_queue_thread_bridge.py` (spy thread ident ของ refresh ยืนยันวิ่งบน GUI thread เท่านั้น); บทเรียน: callback object ของ bug #27 แก้ปัญหา Signal-unbind แต่ทำ callback ข้าม thread โดยไม่ได้ marshal กลับ GUI thread
 32. **Job STT ล้มทุกตัวใน exe ที่ติดตั้ง — `ONNXRuntimeError NO_SUCHFILE silero_vad_v6.onnx`** (พบ 2026-12-14 หลังแก้ #31 ผู้ใช้กด Retry → GUI ไม่ค้างแล้วแต่ job ล้มทันที): faster-whisper 1.2.1 `vad.py` resolve asset ผ่าน `get_assets_path()` = `dirname(__file__) + "/assets"` → ใน frozen exe ชี้ `_internal\faster_whisper\assets\silero_vad_v6.onnx` แต่ PyInstaller **ไม่ bundle `.onnx` data files** ให้เอง (ไม่มี hook ของ faster_whisper; build args มีแต่ `--collect-data tokenizers`) → โฟลเดอร์ `_internal\faster_whisper` ไม่มีอยู่เลย (โมดูลอยู่ใน PYZ, `__file__` ชี้-path-ที่ไม่มีดิสก์) → แก้ 2 ชั้น: (ก) `build_windows.ps1` เพิ่ม `--collect-data faster_whisper` (bundle asset จริง) + hotfix copy asset เข้า exe ที่ติดตั้งให้ผู้ใช้ใช้ต่อได้ทันที; (ข) `_run_selftest()` ตรวจ `silero_vad_v6.onnx` ผ่าน `get_assets_path()` — ขาด = FAIL → build smoke gate จับบั๊กแบบนี้ก่อนติดตั้งทุกครั้ง + regression 3 ตัว (`tests/unit/test_build_vad_assets.py`: selftest FAIL/PASS สองทางโดย monkeypatch + guard ข้อความในสคริปต์ build); บทเรียน: dependency ที่มี data files (`.onnx`/`.yaml`/`.json`) ต้องตรวจ explicit ว่าถูก collect ใน bundle — import ผ่านแต่ data หาย = crash ตอน runtime เท่านั้น
 33. **คอลัมน์ 5 (Provider/Model) ในตาราง Queue แสดงแค่ "/" บนงานจากคิว GUI** (พบ 2026-12-14 หลังผู้ใช้ยืนยันปุ่มลบงานใช้ได้แล้ว — ผู้ใช้: "ทำไมช่องที่ 5 จึงมีแค่ /"): งาน 2 ตัวล่าสุด (`4248a58e`, `4163b60a`) `provider_id`/`model_id` = NULL ใน DB ขณะที่งานเก่า (11 ธ.ค. สร้างผ่าน pipeline ตรง) มีค่าครบ → ต้นเหตุ: `ImportPage._enqueue()` เรียก `jobs.create(vid)` ไม่ส่ง provider/model (ทั้งที่หน้ามี `self.cfg`) + `run_pipeline()` ใช้ job ที่มีอยู่แล้ว (`jobs.get(job_id)`) โดยไม่ backfill + UI render `f"{None or ''}/{None or ''}"` = "/" → แก้ 3 ชั้น: (ก) `import_dialog.py` สร้าง job พร้อม `provider_id`/`model_id` จาก cfg; (ข) `pipeline.py` — job เดิมที่ขาด provider/model บันทึก provider ที่รันจริงกลับตอนเริ่มรัน (ข้อมูลเก่าที่รันแล้วได้แก้ไปด้วย); (ค) `queue_view.py` — ค่าว่างแสดง "ไม่ระบุ" ไม่ใช่ "/"; regression 3 ตัว (`tests/unit/test_job_provider_display.py` 2 + `test_pipeline_e2e.py::test_pipeline_backfills_provider_for_gui_created_job` 1); data repair: 2 แถวเก่าใน DB ผู้ใช้ backfill เป็น openwebui (หลักฐาน: job รันเสร็จผ่าน openwebui จริง — log 200 OK); บทเรียน: ช่องข้อมูลที่ nullable ต้องมี display fallback ที่อ่านง่ายเสมอ + จุดสร้าง record ทุกเส้นทางต้องกรอกฟิลด์สำคัญให้ครบ
+
+34. **สลับ Provider เป็น OpenRouter แล้ว Base URL/Model ID/CA ยังค้างค่าของ OpenWebUI เดิม** (พบ 2026-12-14 จาก screenshot ผู้ใช้): `_load_provider()` เดิมโหลดค่าจาก cfg เฉพาะเมื่อ `cur.provider_id == pid` — ถ้าสลับ combo เป็น provider อื่น ช่องฟอร์มไม่ถูกแตะเลย → ผู้ใช้เห็น URL/CA ของ provider เก่าปนกับ provider ใหม่ (เสี่ยงบันทึก config ผิด) → แก้: (ก) เพิ่ม `AppConfig.provider_profiles` (dict non-secret ต่อ provider — persist ใน config.json); (ข) `_load_provider()` snapshot ค่าของ provider ก่อนสลับ (`_snapshot(prev)`) แล้วโหลดของใหม่จาก profile → default (`PROVIDER_DEFAULTS`: openrouter=`https://openrouter.ai`, ollama/lmstudio=local port, openwebui=ว่างเพราะขึ้นกับหน่วยงาน); (ค) `_save()` snapshot provider ที่ active ด้วย; regression 2 ตัว (`test_provider_settings.py`: สลับไป-กลับค่าไม่ค้าง/ไม่หาย + profile survive save/reopen) → suite 333 + 4
 
 ## 7. วิธีรันซ้ำ
 

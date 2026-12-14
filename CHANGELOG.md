@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #34 (2026-12-14): หน้า Settings สลับ Provider แล้วค่าเดิมค้าง (ผู้ใช้พบระหว่างลอง OpenRouter)
+- อาการ (screenshot ผู้ใช้): เลือก "OpenRouter (cloud — ต้อง opt-in)" แล้ว Base URL ยังเป็น `https://172.29.84.14`, Model ID ยังเป็น `vllm/...`, CA ยังชี้ pem ของ OpenWebUI — ต้นเหตุ: `_load_provider()` โหลดค่าจาก cfg เฉพาะเมื่อ pid ตรงกับ provider ที่ active
+- แก้: `AppConfig.provider_profiles` (non-secret ต่อ provider, persist ใน config.json) + `_load_provider()` snapshot provider ก่อนสลับ (`_snapshot`) แล้วโหลดของใหม่จาก profile → `PROVIDER_DEFAULTS` (openrouter=`https://openrouter.ai` ฯลฯ) + `_save()` snapshot provider ที่ active; checkbox cloud opt-in ยังต้องให้ผู้ใช้ติ๊กเองเสมอ
+- regression 2 (`test_provider_settings.py`: สลับไป-กลับ + profile survive save/reopen) → suite **333 passed + 4 skipped**
+
 ### Added — 2026-12-14: เอกสารครบชุด (docs refresh)
 - `MANUAL.md` (ใหม่): คู่มือผู้ใช้ภาษาไทย — wizard, ทุกหน้า (Import/Queue/Completed/Settings/About), เครื่องมือแทรก/อ่านหน้า Completed, API key ผ่าน Credential Manager, deep link `videomd://`, troubleshooting + FAQ
 - `README.md` (rewrite): เอกสารหลักสำหรับ AI/developer — capabilities, requirements, การติดตั้ง/รัน (end-user + dev), คำสั่งบังคับหลังทุก edit, build/ship pipeline, architecture + data flow + module map, ที่เก็บข้อมูล runtime, security/privacy 8 ข้อ, testing, convention 10 ข้อ (ห้ามละเมิด), map เอกสารทั้งหมด, **prompt templates 4 แบบ** (แก้บั๊ก/เพิ่มฟีเจอร์/ปรับ UI/health check) สำหรับสั่งงาน AI ต่อยอด

@@ -46,6 +46,60 @@ def test_settings_page_carries_ca_bundle_path(qapp):
     assert pc.provider_id == "openwebui"
 
 
+def test_switch_provider_loads_own_values_not_stale(qapp):
+    """บั๊ก #34 (ผู้ใช้พบ 2026-12-14): สลับ Provider เป็น OpenRouter แล้วช่อง
+    Base URL/Model ID/CA ยังค้างค่าของ OpenWebUI เดิม → ต้องโหลดค่าของ provider
+    ใหม่ (default https://openrouter.ai, ฟิลด์อื่นว่าง) และสลับกลับไปค่าเดิมไม่หาย"""
+    from app.core.config import AppConfig, ProviderConfig
+    from app.ui.provider_settings import ProviderSettingsPage
+
+    cfg = AppConfig(provider=ProviderConfig(
+        provider_id="openwebui", base_url="https://172.29.84.14",
+        model_id="vllm/Qwen/Qwen4-35B-A3B-FP8",
+        ca_bundle_path=r"D:\certs\ca.pem"))
+    page = ProviderSettingsPage(cfg)
+
+    # สลับไป openrouter → ค่าต้องเป็นของ openrouter ไม่ใช่ค่าค้าง
+    idx = page.provider.findData("openrouter")
+    page.provider.setCurrentIndex(idx)
+    assert page.base_url.text() == "https://openrouter.ai"
+    assert page.model.text() == ""
+    assert page.ca.text() == ""
+    assert page.cloud_optin.isChecked() is False  # ต้องให้ผู้ใช้ติ๊กเอง (opt-in)
+
+    # สลับกลับ openwebui → ค่าเดิมครบ (ไม่หาย)
+    page.provider.setCurrentIndex(page.provider.findData("openwebui"))
+    assert page.base_url.text() == "https://172.29.84.14"
+    assert page.model.text() == "vllm/Qwen/Qwen4-35B-A3B-FP8"
+    assert page.ca.text() == r"D:\certs\ca.pem"
+
+
+def test_profile_survives_save_and_reload(qapp):
+    """บั๊ก #34: provider ที่สลับออกไปต้องถูก snapshot ลง provider_profiles
+    และโหลดกลับได้แม้ reopen หน้า (persist ผ่าน cfg.save)"""
+    from app.core.config import AppConfig, ProviderConfig
+    from app.ui.provider_settings import ProviderSettingsPage
+
+    cfg = AppConfig(provider=ProviderConfig(
+        provider_id="openwebui", base_url="https://x.local", model_id="m1"))
+    page = ProviderSettingsPage(cfg)
+    page.provider.setCurrentIndex(page.provider.findData("openrouter"))
+    page.base_url.setText("")  # (default ถูกใส่ไว้แล้ว)
+    page.model.setText("deepseek/deepseek-chat-v3-0324:free")
+    page.btn_save.click()
+
+    # save แล้ว: active = openrouter + มี snapshot ของ openwebui เดิม
+    assert cfg.provider.provider_id == "openrouter"
+    assert cfg.provider.model_id == "deepseek/deepseek-chat-v3-0324:free"
+    assert cfg.provider_profiles["openwebui"]["base_url"] == "https://x.local"
+
+    # reopen หน้า (cfg เดิม) → สลับกลับไป openwebui ต้องเห็นค่าจาก profile
+    page2 = ProviderSettingsPage(cfg)
+    page2.provider.setCurrentIndex(page2.provider.findData("openwebui"))
+    assert page2.base_url.text() == "https://x.local"
+    assert page2.model.text() == "m1"
+
+
 def test_settings_page_ca_edit_roundtrip(qapp, tmp_path):
     from app.core.config import AppConfig, ProviderConfig
     from app.ui.provider_settings import ProviderSettingsPage

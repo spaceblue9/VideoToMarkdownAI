@@ -100,6 +100,10 @@ class AppConfig:
     player_path: str = ""              # mpv.exe or vlc.exe override
     provider: ProviderConfig = field(default_factory=ProviderConfig)
     vision: VisionConfig = field(default_factory=VisionConfig)
+    # บั๊ก #34: snapshot การตั้งค่า non-secret แยกต่อ provider (base_url/model/CA ฯลฯ)
+    # เพื่อหน้า Settings สลับ provider แล้วโหลดค่าของ provider นั้นกลับinstead of
+    # แสดงค่าค้างของ provider ก่อนหน้า — ไม่มี secret ในนี้เด็ดขาด
+    provider_profiles: dict = field(default_factory=dict)
     template_dir: str = ""             # T406: optional user template override folder
     summary_length_preset: str = "medium"  # T406: short | medium | detailed
     ui_font_scale: float = 1.0
