@@ -47,7 +47,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.nav = QtWidgets.QListWidget()
         self.nav.setObjectName("sidenav")
         self.nav.setFrameShape(QtWidgets.QFrame.NoFrame)
-        for item in ("Import", "Queue", "Completed", "Settings", "About"):
+        for item in ("Import", "Record", "Queue", "Completed", "Settings", "About"):
             li = QtWidgets.QListWidgetItem(item)
             self.nav.addItem(li)
         slay.addWidget(self.nav, 1)
@@ -61,14 +61,16 @@ class MainWindow(QtWidgets.QMainWindow):
         from .markdown_preview import PreviewPage
         from .provider_settings import ProviderSettingsPage
         from .queue_view import QueuePage
+        from .record_page import RecordPage
 
         self.import_page = ImportPage(cfg)
+        self.record_page = RecordPage(cfg)
         self.queue_page = QueuePage(cfg)
         self.preview_page = PreviewPage(cfg)
         self.settings_page = ProviderSettingsPage(cfg)
         self.about_page = self._make_about()
 
-        for page in (self.import_page, self.queue_page, self.preview_page,
+        for page in (self.import_page, self.record_page, self.queue_page, self.preview_page,
                      self.settings_page, self.about_page):
             self.stack.addWidget(page)
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)

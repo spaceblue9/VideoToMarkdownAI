@@ -95,6 +95,7 @@ def _run_selftest() -> int:
     checks = [
         ("jinja2", None), ("yaml", None), ("httpx", None), ("keyring", None),
         ("PySide6.QtWidgets", None), ("faster_whisper", None), ("ctranslate2", None),
+        ("pyaudiowpatch", None),  # Round 3: Record page (WASAPI loopback)
     ]
     for name, _ in checks:
         try:

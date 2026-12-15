@@ -8,6 +8,7 @@ datas += collect_data_files('tokenizers')
 datas += collect_data_files('faster_whisper')
 binaries += collect_dynamic_libs('ctranslate2')
 binaries += collect_dynamic_libs('av')
+binaries += collect_dynamic_libs('pyaudiowpatch')
 
 
 a = Analysis(
@@ -15,7 +16,7 @@ a = Analysis(
     pathex=[],
     binaries=binaries,
     datas=datas,
-    hiddenimports=['keyring.backends.Windows'],
+    hiddenimports=['pyaudiowpatch', 'keyring.backends.Windows'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

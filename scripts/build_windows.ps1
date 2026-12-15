@@ -67,6 +67,10 @@ $pyArgs = @(
     # vad.py resolves via get_assets_path() = pkg dir + "assets" -> in frozen exe
     # that is _internal/faster_whisper/assets; PyInstaller does not collect .onnx by itself.
     "--collect-data", "faster_whisper",
+    # Round 3: Record page uses WASAPI loopback via pyaudiowpatch (C extension,
+    # imported lazily inside app.audio.capture; hidden-import keeps analysis honest)
+    "--hidden-import", "pyaudiowpatch",
+    "--collect-binaries", "pyaudiowpatch",
     "--hidden-import", "keyring.backends.Windows",
     $entry
 )

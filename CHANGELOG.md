@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Added — Round 3 (Meetily-inspired): หน้า Record — อัดเสียงจากลำโพง + realtime transcription (2026-12-15)
+- เมนูใหม่ **"Record"** (Import / Record / Queue / Completed / Settings / About): เลือกอุปกรณ์ WASAPI loopback (default output ของผู้ใช้ pre-select) → กด Record → อัดเสียงที่เล่นอยู่ + ถอดเสียงแบบ realtime ช่วงละ ~5 วินาที (โมเดล STT = ตัวที่เลือกใน Settings) + level meter +จับเวลา
+- `app/audio/capture.py`: `list_loopback_devices`/`default_loopback`/`Recorder` (backend DI = ทดสอบไม่ต้องมีอุปกรณ์จริง) — ลูปตาม spike: `get_read_available()` + เติม silence เมื่อเงียบ (แก้บั๊กบล็อกอนันต์), ส่ง `AudioWindow` เข้า queue + sentinel ปิดท้ายหลังท่อนท้าย (fix ระหว่างทาง: เดิม sentinel ก่อน tail → ท่อนท้ายไม่ถูกถอด)
+- `app/ui/record_page.py`: worker threads (capture + STT) สื่อสารผ่าน QObject bridge (แพทเทิร์น bug #31), ปุ่ม lock ระหว่างอัด, จบแล้วบันทึก .wav / Transcript .md ได้
+- Privacy: STT local เท่านั้น — เสียงไม่ออกนอกเครื่อง; dependency ใหม่ `pyaudiowpatch` (bundle ใน build + selftest check); regression 9 (`test_round3_record.py`) → suite **372 passed + 4 skipped** (376 collected)
+
 ### Verified — Round 2 (เลือกโมเดล STT) ปิดทางการ (2026-12-15): ผู้ใช้ยืนยัน "ใช้โมเดล medium ได้แล้ว"
 - ผู้ใช้ทดลองบน exe ติดตั้งจริง (PID 29312) — Settings combo เลือก `medium` + ถอดเสียงได้; โมเดล download จาก HF ผ่าน proxy + load-verify ก่อนติดตั้ง → `docs/TEST_REPORT.md` §5j; ไปต่อ Round 3 (Record + WASAPI loopback)
 

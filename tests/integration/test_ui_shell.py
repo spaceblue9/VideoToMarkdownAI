@@ -26,8 +26,8 @@ def test_main_window_constructs_offscreen(qapp, cfg, monkeypatch):
     win = MainWindow(cfg)
     try:
         assert "Video to Markdown AI" in win.windowTitle()
-        assert win.nav.count() == 5
-        assert win.stack.count() == 5
+        assert win.nav.count() == 6  # Round 3: +Record
+        assert win.stack.count() == 6
         assert win.centralWidget() is not None
         qapp.processEvents()
     finally:
@@ -40,7 +40,7 @@ def test_navigation_switches_pages(qapp, cfg, monkeypatch):
 
     win = MainWindow(cfg)
     try:
-        for row in range(5):
+        for row in range(6):
             win.nav.setCurrentRow(row)
             qapp.processEvents()
             assert win.stack.currentIndex() == row
