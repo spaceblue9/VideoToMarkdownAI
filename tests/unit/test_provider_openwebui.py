@@ -44,6 +44,69 @@ def test_health_check_ok():
         assert asyncio.run(p.health_check()) is True
 
 
+# --- บั๊ก #39: health_check เดิมตอบ True ให้ HTML catch-all ของ SPA (api_prefix ผิด) ---
+
+
+def test_health_check_rejects_html_catchall():
+    """200 + HTML = ไม่ใช่ API จริง (เช่น api_prefix ผิด) — ต้องไม่ผ่าน."""
+    with respx.mock:
+        respx.get("https://owui.test/openwebui/api/models").respond(
+            200, html="<html><body>Open WebUI</body></html>"
+        )
+        p = OpenWebUIProvider(make_cfg(api_prefix="openwebui"))
+        import asyncio
+
+        assert asyncio.run(p.health_check()) is False
+
+
+def test_diagnose_ok_on_real_json():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(200, json={"data": []})
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+        assert ok is True
+        assert detail
+
+
+def test_diagnose_reports_html_catchall():
+    with respx.mock:
+        respx.get("https://owui.test/openwebui/api/models").respond(
+            200, html="<html><body>SPA</body></html>"
+        )
+        p = OpenWebUIProvider(make_cfg(api_prefix="openwebui"))
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+        assert ok is False
+        assert "prefix" in detail  # บอกสาเหตุ: ช่อง API prefix ต้องว่าง
+
+
+def test_diagnose_reports_auth_failure():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(401)
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+        assert ok is False
+        assert "401" in detail
+
+
+def test_diagnose_reports_connect_error():
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        p = OpenWebUIProvider(make_cfg(max_retries=0))
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+        assert ok is False
+        assert "base_url" in detail
+
+
 def test_list_models():
     with respx.mock:
         respx.get("https://owui.test/api/models").respond(

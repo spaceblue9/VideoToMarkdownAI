@@ -190,11 +190,16 @@ def build_wizard(parent=None):
                 pc = self._provider_config()
                 pc.validate_for_use()
                 p = create_provider(pc)
-                ok = asyncio.run(p.health_check())
+                # บั๊ก #39: ใช้ diagnose() (ถ้ามี) เพื่อรายงานสาเหตุจริง
+                diagnose = getattr(p, "diagnose", None)
+                if diagnose is not None:
+                    ok, detail = asyncio.run(diagnose())
+                else:
+                    ok = asyncio.run(p.health_check())
+                    detail = ("provider ตอบไม่ใช่ 200 หรือเชื่อมต่อ/TLS ล้มเหลว "
+                              "(ตรวจ base_url, cert/CA ของ server, key หรือ service)")
                 self.test_log.appendPlainText(
-                    "Test Connection: สำเร็จ" if ok else
-                    "Test Connection: ไม่สำเร็จ — provider ตอบไม่ใช่ 200 หรือเชื่อมต่อ/TLS ล้มเหลว "
-                    "(ตรวจ base_url, cert/CA ของ server, key หรือ service)")
+                    f"Test Connection: {'สำเร็จ' if ok else 'ไม่สำเร็จ'} — {detail}")
             except AppError as e:
                 self.test_log.appendPlainText(f"ล้มเหลว: {e.user_message_th} [{e.code}]")
             except Exception as e:  # noqa: BLE001 — network/SSL/etc: แสดงไทย ไม่ crash

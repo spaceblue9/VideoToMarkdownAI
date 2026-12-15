@@ -43,13 +43,45 @@ class OpenWebUIProvider:
         prefix = self.config.api_prefix.strip("/")
         return f"{base}/{prefix}/{path.lstrip('/')}" if prefix else f"{base}/{path.lstrip('/')}"
 
-    async def health_check(self) -> bool:
+    async def diagnose(self) -> tuple[bool, str]:
+        """ตรวจการเชื่อมต่อแบบรายงานสาเหตุจริง — คืน (ok, detail) สำหรับ Test Connection.
+
+        บั๊ก #39: ``health_check`` เดิมตอบ True ทุกครั้งที่ status 200 — รวมกรณีที่
+        ``api_prefix`` ผิดแล้ว server ตอบ **หน้า HTML ของ SPA แทน API** (catch-all
+        route) → ผู้ใช้เห็น "สำเร็จ" แต่ Fetch Models/generate ล้ม JSONDecodeError/405
+        วิธีนี้แยกกรณีนั้นออก + บอกสาเหตุอื่น (TLS/401/timeout/5xx) แบบเจาะจง
+        """
+        url = self._url("/api/models")
         try:
             async with self._client_factory() as client:
-                r = await client.get(self._url("/api/models"), headers=self._headers)
-                return r.status_code == 200
-        except httpx.HTTPError:
-            return False
+                r = await client.get(url, headers=self._headers)
+        except httpx.TimeoutException as e:
+            return False, (f"หมดเวลาเชื่อมต่อ server ({type(e).__name__}) — "
+                           f"ตรวจ network/proxy หรือเพิ่ม timeout")
+        except httpx.ConnectError:
+            return False, "เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน"
+        except httpx.HTTPError as e:
+            return False, (f"เชื่อมต่อ/TLS ล้มเหลว ({type(e).__name__}) — "
+                           f"ตรวจ CA bundle/cert ของ server หรือ service ตัวเอง")
+        if r.status_code in (401, 403):
+            return False, (f"server ตอบ HTTP {r.status_code} — API key ไม่ถูกต้องหรือยังไม่ได้ตั้ง "
+                           f"(ใส่ API key แล้วกด \"บันทึกการตั้งค่า\")")
+        if r.status_code == 429:
+            return False, "server ตอบ HTTP 429 — ถูกจำกัดอัตรา (rate limit) ลองใหม่ภายหลัง"
+        if r.status_code >= 500:
+            return False, f"server ตอบ HTTP {r.status_code} — ข้อผิดพลาดฝั่ง server"
+        if r.status_code != 200:
+            return False, f"server ตอบ HTTP {r.status_code} จาก {url}"
+        # 200 แต่ต้องเป็น API JSON จริง — ไม่ใช่หน้า HTML ของ SPA (api_prefix ผิด)
+        content_type = r.headers.get("content-type", "").lower()
+        if "html" in content_type or r.text.lstrip()[:1] == "<":
+            return False, (f"{url} ตอบหน้า HTML ไม่ใช่ API JSON — ส่วนใหญ่เกิดจากช่อง "
+                           f"'API prefix' ต้องเว้นว่าง (กรอกเฉพาะเมื่อ server อยู่ใต้ subpath)")
+        return True, "เชื่อมต่อสำเร็จ — provider ตอบ API ได้ปกติ"
+
+    async def health_check(self) -> bool:
+        ok, _detail = await self.diagnose()
+        return ok
 
     async def list_models(self) -> list[str]:
         async def call():

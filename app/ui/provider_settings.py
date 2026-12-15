@@ -332,11 +332,18 @@ class ProviderSettingsPage(QtWidgets.QWidget):
 
         try:
             p = self._provider()
-            ok = asyncio.run(p.health_check())
-            msg = ("สำเร็จ" if ok else
-                   "ไม่สำเร็จ — provider ตอบไม่ใช่ 200 หรือเชื่อมต่อ/TLS ล้มเหลว "
-                   "(ตรวจ base_url, CA bundle/cert ของ server, key หรือ service)")
-            self._info(f"Test Connection: {msg}")
+            # บั๊ก #39: ใช้ diagnose() (ถ้ามี) เพื่อรายงานสาเหตุจริง ไม่ใช่ข้อความกว้าง
+            diagnose = getattr(p, "diagnose", None)
+            if diagnose is not None:
+                ok, detail = asyncio.run(diagnose())
+            else:
+                ok = asyncio.run(p.health_check())
+                detail = ("provider ตอบไม่ใช่ 200 หรือเชื่อมต่อ/TLS ล้มเหลว "
+                          "(ตรวจ base_url, CA bundle/cert ของ server, key หรือ service)")
+            if ok:
+                self._info(f"Test Connection: สำเร็จ — {detail}")
+            else:
+                self._info(f"Test Connection: ไม่สำเร็จ — {detail}")
         except AppError as e:
             self._info(f"Test Connection ล้มเหลว: {e.user_message_th} [{e.code}]")
 

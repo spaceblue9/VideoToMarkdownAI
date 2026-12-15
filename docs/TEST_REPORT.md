@@ -15,11 +15,11 @@
 | Player | VLC ติดตั้ง (`C:\Program Files\VideoLAN\VLC\vlc.exe`); **mpv 0.42.0 ติดตั้งแล้ว** (`C:\Program Files\MPV Player\mpv.exe` — winget `shinchiro.mpv`) |
 | เครือข่าย | Python TLS ไป pypi/github ถูกบล็อก (WinError 10054); **มี live API test แล้ว**: Open WebUI ที่ `https://172.29.84.14` (CA: "Open WebUI Local CA" → `certs/openwebui_local_ca.pem`) |
 
-## 2. ผลรันล่าสุด (2026-12-15, ครั้งที่สิบห้า — บั๊ก #38 ขนาดฟอนต์ไม่เปลี่ยน + regression; ก่อนหน้า Round 1 = ครั้งที่สิบสี่)
+## 2. ผลรันล่าสุด (2026-12-15, ครั้งที่สิบหก — Diagnosing "config หายทุกทีปรับโปรแกรม" + Test Connection fail → บั๊ก #39 (health_check false positive) + บั๊ก #40 (pytest เขียนทับ config จริง); ก่อนหน้า = ครั้งที่สิบห้า บั๊ก #38)
 
 ```
 > python -m pytest        (เครื่องนี้ — videomd:// ลงทะเบียนจริงอยู่)
-351 passed, 4 skipped
+357 passed, 4 skipped
 
 > python -m ruff check app scripts tests entry_videomd.py
 All checks passed!
@@ -27,6 +27,10 @@ All checks passed!
 > python scripts\check_encoding.py
 suspect chars: 0
 ```
+
+หลักฐานการแยก config (บั๊ก #40): hash ของ `C:\Users\user\AppData\Local\VideoToMarkdownAI\config.json` **เหมือนเดิมทุก byte** ก่อน–หลังรัน full suite (`810AB383...75F0` ทั้งสองฝั่ง) — เดิม suite เขียนทับไฟล์นี้ทุกครั้งที่รัน
+
+(ก่อนหน้า: 2026-12-15 ครั้งที่สิบห้า = 351 + 4 หลังบั๊ก #38 ขนาดฟอนต์ไม่เปลี่ยน)
 
 (ก่อนหน้า: 2026-12-15 ครั้งที่สิบสี่ = 350 + 4 หลัง Round 1 (Meetily) A1–A4 — Transcript tab/Copy/Export/Re-run/DnD/font scale; ตรวจ layout ด้วย offscreen screenshot 5 รูปก่อน ship)
 
@@ -46,7 +50,7 @@ suspect chars: 0
 
 Skip 4 รายการ: `test_find_player_none_available` (เครื่องนี้มี VLC ติดตั้งจริง) + 3 `test_protocol_registration` (skip โดย design เมื่อ `videomd://` ถูก register อยู่ — "refusing to disturb"; ยืนยัน Suite เขียวเต็มเมื่อ unregister ครั้งล่าสุด 2026-12-11)
 
-## 3. จำนวน tests แยกไฟล์ (355 collected = 351 passed + 4 skipped)
+## 3. จำนวน tests แยกไฟล์ (361 collected = 357 passed + 4 skipped)
 
 | ไฟล์ | จำนวน | ครอบคลุม |
 |---|---|---|
@@ -60,7 +64,7 @@ Skip 4 รายการ: `test_find_player_none_available` (เครื่อ
 | tests/integration/test_frames.py | 14 | **T401**: scene-change + uniform samples, aHash+mean-luma dedup (solid-color blind spot), JPEG export ไม่แตะ source — ffmpeg จริง |
 | tests/unit/test_t406_features.py | 14 | **T406**: review questions (validator/roundtrip/render), length presets (directive/fallback/prompt/fingerprint), user template dir (override/missing/fingerprint invalidation) |
 | tests/unit/test_vision.py | 13 | **T402**: privacy gate 2-กุญแจ (`E_VISION_PRIVACY`), vision message format, grounded prompt, JSON retry bound, sanitize output, bound checks |
-| tests/unit/test_provider_openwebui.py | 12 | respx mocks: health/list/generate, api_prefix, 401/429/5xx/timeout, Bearer header, HTTP opt-in |
+| tests/unit/test_provider_openwebui.py | 17 | respx mocks: health/list/generate, api_prefix, 401/429/5xx/timeout, Bearer header, HTTP opt-in, **บั๊ก #39: ปฏิเสธ 200+HTML (SPA catch-all) + diagnose() รายงานสาเหตุจริง 5 กรณี** |
 | tests/unit/test_export_assets.py | 12 | **T405**: relative refs (forward-slash), atomic replace, ไม่แตะ source, missing frame → text fallback, embed base64 + size bound, ไม่ leak absolute path |
 | tests/unit/test_vision_merge.py | 12 | **T403/T404**: ผูก evidence ด้วยเวลาจริง, unmatched ไม่ยัดบท, `needs_review` (code/uncertain), warnings มี timestamps |
 | tests/unit/test_config_transfer.py | 11 | **T309**: export/import settings, secret-key scan 2 ชั้น, key ไม่ย้าย, enterprise CA carry + warn |
@@ -87,7 +91,7 @@ Skip 4 รายการ: `test_find_player_none_available` (เครื่อ
 | tests/unit/test_config.py | 12 | AppConfig/ProviderConfig, **ไม่มี secret fields (structural)**, env override, validate_for_use (รวม regression บั๊ก #20), resolve ffmpeg |
 | tests/unit/test_provider_openrouter.py | 8 | cloud opt-in guard, default/custom base_url, Bearer header, 401 mapping, **proxy_url ส่งถึง http_client + ไม่กรอก=direct (#35)** |
 | tests/unit/test_whisper_engine.py | 3 | `resolve_local_model`: path passthrough, ชื่อไม่รู้จักคงเดิม, `small` → `tools/models/` |
-| tests/unit/test_provider_settings.py | 5 | **Manual check 2026-12-14**: หน้า Settings carry `ca_bundle_path` (bug #25) + pre-select provider ตาม cfg (bug #26) + **สลับ provider โหลดค่าตัวเอง/สลับกลับไปค่าไม่หาย + profile survive save (bug #34)** + **ช่อง Proxy URL roundtrip (#35)** |
+| tests/unit/test_provider_settings.py | 6 | **Manual check 2026-12-14**: หน้า Settings carry `ca_bundle_path` (bug #25) + pre-select provider ตาม cfg (bug #26) + **สลับ provider โหลดค่าตัวเอง/สลับกลับไปค่าไม่หาย + profile survive save (bug #34)** + **ช่อง Proxy URL roundtrip (#35)** + **บั๊ก #40: กด save แล้ว config จริงของผู้ใช้ต้องไม่ถูกแตะ (isolation)** |
 | tests/unit/test_queue_worker.py | 2 | **Manual check 2026-12-14 (bug #27)**: QRunnable ไม่มี `.start`/`isRunning` ใน PySide6 6.12 + Signal บน QRunnable ใช้ไม่ได้ → schedule ผ่าน `QThreadPool` + callback object; กด Start จริง → worker รัน pipeline ครบ stage → job completed |
 | tests/unit/test_main_window_open_output.py | 1 | **Manual check 2026-12-14 (bug #28)**: กด "เปิด output" ต้องโหลดไฟล์ + สลับ nav ไปหน้า Preview (เดิมโหลดเข้า stack แต่ไม่สลับหน้า → "ไม่มีอะไรเกิดขึ้น") |
 | tests/unit/test_theme.py | 2 | **UI refresh 2026-12-14**: pastel stylesheet selectors ครบ (`#primary/#danger/#sidenav/#card/#h2` + accent จริง) + `STATE_COLORS` ต้องครอบคลุมทุก state ใน `STATE_TH` |
@@ -348,6 +352,10 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 36. **อักษรจีนปนในโค้ดใหม่ 3 จุด** ระหว่างเขียน Round 1 — comment 2 จุด (`jobs.py`, `queue_view.py` — คำจีนความหมายว่า "จะถูก") + dialog text 1 จุด (`import_dialog.py` — คำจีนความหมายว่า "กำลังจะ") — encoding guard จับได้ทั้งหมดก่อน commit → แก้ทันทีทุกจุด (ยืนยันว่า guard ทำงานตาม-designed); บทเรียน: การพิมพ์ไทย-ปนอังกฤษเร็ว ๆ มีแนวโน้มหลุด CJK → guard ต้องรันหลังทุก edit เสมอ
 37. **เทสต์ใหม่ 2 ตัว fail ครั้งแรกจากตัวเทสต์เอง (ไม่ใช่ product code)**: (ก) `_FakeWorker` ขาด `wait_finished()` → `_update_buttons` AttributeError — จริง ๆ แล้วเป็นหลักฐานดีว่า gating path ถูกเรียกใน flow Re-run; (ข) assertion ของ export .txt มีอักษรเวียดนามปนในข้อความทดสอบเอง → encoding guard จับ → แก้เป็นข้อความไทยสะอาด; บทเรียน: ข้อความทดสอบเองก็ติดโรคเดียวกัน — guard ต้องครอบคลุม `tests/` (ครอบคลุมอยู่แล้ว)
 38. **เปลี่ยนขนาดฟอนต์ใน Settings แล้ว "ไม่เห็นเปลี่ยนเลย"** (พบทันทีหลัง ship Round 1 — ผู้ใช้ทดสอบจริง): ต้นเหตุ (reproduce ด้วย offscreen วัด font ของ widget จริง — app.font=16.5pt แล้วแต่ widget ยัง 9.0pt): QSS กติกา `* { font-family }` บังคับให้ทุก widget resolve ฟอนต์จาก stylesheet ล้วน — ขนาดที่ไม่ระบุใน QSS ตกกลับ default 9pt **ไม่สืบทอดจาก `QApplication.setFont()`** → ตั้ง font อย่างเดียวไม่มีผลกับ UI; ยิ่งกว่านั้น `MainWindow` เดิมส่ง `self` เข้า `apply_font_scale` (ตั้งผลบน window เท่านั้น ไม่ใช่ app) และเทสต์ A4 เดิมวัดแค่ `qapp.font()` จึงผ่านทั้งที่ UI ไม่เปลี่ยน → แก้: (ก) `app_stylesheet(scale)` ฝัง `font-size: Npt` ในกฎ `*`; (ข) `apply_font_scale()` ตั้งทั้ง app font + re-apply stylesheet (bound scale 0.75–2.0 → 9–22pt); (ค) `MainWindow` เรียกบน `QApplication.instance()`; (ง) `apply_theme(app, scale)` รองรับ scale ตั้งแต่ต้น; หลักฐาน: screenshot เทียบ 1.0 vs 1.5 ตัวอักษร/ปุ่ม/sidebar ใหญ่ขึ้นชัดเจน; regression 1 (`test_font_scale_bug38_stylesheet_carries_font_size`) → suite **351 + 4**; บทเรียน: เทสต์ฟีเจอร์ที่ผู้ใช้เห็นต้องวัดสิ่งที่ render จริง (QSS/widget font) ไม่ใช่ค่ากลางอย่าง `qapp.font()` เท่านั้น
+
+39. **Test Connection ให้ผล misleading — `health_check` ตอบ True ให้ HTML catch-all ของ SPA** (พบ 2026-12-15 จากผู้ใช้: "Test Connection ไม่ผ่าน" ทั้งที่ CLI พิสูจน์ว่าเชื่อมต่อได้): config ผู้ใช้มี `api_prefix: "openwebui"` (ผิด — server serve API ที่ root; พิสูจน์แล้ว `/api/models` = JSON จริง vs `/openwebui/api/models` = **200 เป็น HTML ของ SPA catch-all**) → `Fetch Models` ล้ม JSONDecodeError, `generate` ล้ม HTTP 405 แต่ `health_check` เดิมตรวจแค่ `status_code == 200` → **false positive** + ข้อความ fail เดิมกว้างเกินไป → แก้: (ก) `OpenWebUIProvider.diagnose() -> (ok, detail)` แยกสาเหตุจริง: timeout/connect/TLS/401-403 (key)/429/5xx/**200 แต่ content-type HTML หรือขึ้นต้น `<` = prefix ผิด** — `health_check()` สร้างบน diagnose; (ข) หน้า Settings + first-run wizard แสดง detail จริง; regression 5 (`test_provider_openwebui.py`) → suite 357 + 4; หมายเหตุการวินิจฉัย: exact path ของแอป (widget จริง + ค่าตาม screenshot) ผ่าน — server เสถียร (health 200 ×3) + keyring key valid → ปัญหาจึงอยู่ที่ค่า prefix ผิด + การวัดผลผิด ไม่ใช่ credentials
+
+40. **pytest เขียนทับ config.json จริงของผู้ใช้ทุกครั้งที่รัน — ต้นเหตุ "config หายทุกทีปรับโปรแกรม"** (พบ 2026-12-15 จากอาการผู้ใช้ 2 ข้อ: config หายหลังอัปเดต + Test Connection fail; หลักฐานสด: รัน full suite แล้วไฟล์ `%LOCALAPPDATA%\VideoToMarkdownAI\config.json` ถูกเขียนทับใน 1 นาทีต่อด้วยค่า `https://x.local`/`m1`/openrouter ตรงกับ `test_profile_survives_save_and_reload`): ต้นเหตุ — fixture isolate LOCALAPPDATA มีแค่ใน `cfg` (ไม่ autouse) → เทสต์ที่กด `btn_save` โดยสร้าง `AppConfig` เองเขียนลง path จริง; ship pipeline รัน pytest ทุก release → config ผู้ใช้ถูก wipe ทุกครั้งอัปเดต (provider กลายเป็น openrouter ฟิลด์ว่าง + profiles กลายเป็นค่าเทสต์) → ผู้ใช้ต้องตั้งใหม่ทุกที; ยิ่งกว่านั้นค่า prefix ที่ผู้ใช้พิมพ์ใหม่ ("openwebui") กลายเป็นต้นเหตุบั๊ก #39 ต่อ → แก้: (ก) **autouse fixture `_isolate_appdata`** ใน `tests/conftest.py` redirect LOCALAPPDATA ไป tmp ทุกเทสต์; (ข) regression ล็อกพฤติกรรม `test_settings_save_never_touches_real_user_config` (capture path จริงตอน import → กด save → mtime/size ต้องไม่เปลี่ยน); หลักฐาน: hash ไฟล์จริงเหมือนเดิมทุก byte ก่อน–หลัง suite + กู้คืน config ผู้ใช้ด้วยค่าจริง (openwebui/172.29.84.14/model เดิม) พร้อมแก้ `api_prefix → ""` + verify `diagnose()=True` + `list_models()` เห็น 3 models จริง; บทเรียน: fixture ที่ "กัน side effect ต่อโลกจริง" ต้อง autouse ทุกเทสต์ — ไม่พออ้างว่าเทสต์ที่เสี่ยงจะจำใช้เอง
 
 ## 7. วิธีรันซ้ำ
 

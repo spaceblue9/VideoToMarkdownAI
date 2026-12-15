@@ -12,6 +12,19 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def _isolate_appdata(tmp_path, monkeypatch):
+    """บั๊ก #40 (manual check 2026-12-15): ทุกเทสต์ต้องไม่แตะ
+    %LOCALAPPDATA%\\VideoToMarkdownAI จริงเด็ดขาด
+
+    เดิมมีเฉพาะ fixture `cfg` ที่ isolate LOCALAPPDATA → เทสต์ที่กด save
+    (เช่น test_profile_survives_save_and_reload ใน test_provider_settings)
+    เขียนทับ config.json จริงของผู้ใช้ทุกครั้งที่รัน pytest — ต้นเหตุอาการ
+    "config หายทุกทีปรับโปรแกรม" เพราะ pipeline ships รัน pytest ทุกครั้ง
+    """
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata_isolated"))
+
+
 @pytest.fixture
 def sample_video() -> Path:
     return FIXTURES / "sample_tone_6s.mp4"

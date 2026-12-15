@@ -1,9 +1,23 @@
 """Settings page (T305 area) — regression for dropped ca_bundle_path (bug #25)."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("PySide6")
+
+# capture the real user config location at import time (before autouse isolation)
+_REAL_CONFIG = Path(os.environ.get("LOCALAPPDATA", "")) / "VideoToMarkdownAI" / "config.json"
+
+
+def _stat(p: Path):
+    try:
+        st = p.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 
 
 @pytest.fixture
@@ -132,3 +146,20 @@ def test_settings_page_ca_edit_roundtrip(qapp, tmp_path):
     cfg.provider = pc
     page2 = ProviderSettingsPage(cfg)
     assert page2.ca.text() == str(ca_file)
+
+
+def test_settings_save_never_touches_real_user_config(qapp):
+    """บั๊ก #40 (manual check 2026-12-15): ผู้ใช้แจ้ง "config หายทุกทีปรับโปรแกรม" —
+    ต้นเหตุคือเทสต์นี้แบบเดิม (กด btn_save โดยไม่ isolate) เขียนทับ
+    config.json จริงของผู้ใช้ทุกครั้งที่รัน pytest (ship pipeline รันทุก release)
+    เทสต์นี้ล็อกว่า กด save แล้วไฟล์จริงต้องไม่ถูกแตะ (mtime/size เดิม)"""
+    from app.core.config import AppConfig, ProviderConfig
+    from app.ui.provider_settings import ProviderSettingsPage
+
+    before = _stat(_REAL_CONFIG)
+    cfg = AppConfig(provider=ProviderConfig(
+        provider_id="openwebui", base_url="https://x.local", model_id="m1"))
+    page = ProviderSettingsPage(cfg)
+    page.btn_save.click()
+    # file จริง (ถ้ามี) ต้องไม่ถูกเขียนโดยเทสต์
+    assert _stat(_REAL_CONFIG) == before

@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #40 (2026-12-15, ร้ายแรง): pytest เขียนทับ config.json จริงของผู้ใช้ — ต้นเหตุ "config หายทุกทีปรับโปรแกรม"
+- อาการ (ผู้ใช้แจ้ง): "config หายทุกทีปรับโปรแกรม" + Test Connection ไม่ผ่าน ทั้งที่ keyring/server ถูกต้อง
+- หลักฐานสด: รัน full suite แล้วไฟล์ `%LOCALAPPDATA%\VideoToMarkdownAI\config.json` ถูกเขียนทับด้วยค่าเทสต์ (`https://x.local`/`m1`/openrouter) — ตรงกับ `test_profile_survives_save_and_reload` (เทสต์ regression ของบั๊ก #34) ที่กด `btn_save` โดยไม่ isolate LOCALAPPDATA; fixture เดิม isolate เฉพาะ `cfg` (ไม่ autouse) → ทุกเทสต์ที่ save เขียนลง path จริง; ship pipeline รัน pytest ทุก release → ผู้ใช้ Losing config ทุกครั้งอัปเดต
+- แก้: (ก) autouse fixture `_isolate_appdata` ใน `tests/conftest.py` — ทุกเทสต์เห็น LOCALAPPDATA เป็น tmp; (ข) regression ล็อก `test_settings_save_never_touches_real_user_config` (capture path จริงตอน import → กด save → mtime/size ไม่เปลี่ยน)
+- หลักฐาน: hash config จริง **เหมือนเดิมทุก byte** ก่อน–หลัง suite + กู้คืน config ผู้ใช้ด้วยค่าจริง (openwebui/172.29.84.14/model เดิม + `api_prefix ""`) + verify `diagnose()=True`, `list_models()` = 3 models จริง
+- suite → **357 passed + 4 skipped**
+
+### Fixed — บั๊ก #39 (2026-12-15): Test Connection misleading — health_check ตอบ True ให้ HTML catch-all ของ SPA
+- อาการ: config มี `api_prefix: "openwebui"` (ผิด — server serve API ที่ root) → Fetch Models = JSONDecodeError, generate = HTTP 405 แต่ Test Connection บอก "สำเร็จ" (ตรวจแค่ status 200 — `/openwebui/api/models` ตอบ 200 เป็น HTML ของ SPA catch-all = false positive)
+- แก้: (ก) `OpenWebUIProvider.diagnose() -> (ok, detail)` แยกสาเหตุจริง — timeout/connect error/TLS/401-403 (key)/429/5xx/**200 แต่เป็น HTML = prefix ผิด**; `health_check()` สร้างบน diagnose (กัด false positive); (ข) หน้า Settings + first-run wizard แสดง detail จริงแทนข้อความกว้าง
+- regression 5 (`test_provider_openwebui.py`: HTML catch-all ถูกปฏิเสธ + diagnose 5 กรณี) → suite 357 + 4
+
 ### Fixed — บั๊ก #38 (2026-12-15): เปลี่ยนขนาดฟอนต์ใน Settings แล้ว "ไม่เห็นเปลี่ยนเลย" (พบทันทีหลัง ship Round 1)
 - อาการ: ผู้ใช้เลือก "ใหญ่"/"ใหญ่ขึ้น" ที่ Settings → การแสดงผล → UI ไม่มีอะไรเปลี่ยนเลย (การทดสอบแรกไม่ผ่าน acceptance)
 - ต้นเหตุ (reproduce ด้วย offscreen วัด font ของ widget จริง): QSS กติกา `* { font-family }` บังคับให้ทุก widget resolve ฟอนต์จาก stylesheet ล้วน — properties ที่ไม่ระบุใน QSS (รวม**ขนาด**) ตกกลับ default 9pt ไม่สืบทอดจาก `QApplication.setFont()` → การตั้ง font อย่างเดียวไม่มีผลกับ UI ที่ render; เทสต์ A4 เดิมวัดแค่ `qapp.font()` จึงผ่านทั้งที่ UI ไม่เปลี่ยน (บทเรียน: เทสต์ต้องวัดสิ่งที่ผู้ใช้เห็น ไม่ใช่ค่ากลาง)
