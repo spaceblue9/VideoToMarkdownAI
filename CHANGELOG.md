@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Verified — Round 2 (เลือกโมเดล STT) ปิดทางการ (2026-12-15): ผู้ใช้ยืนยัน "ใช้โมเดล medium ได้แล้ว"
+- ผู้ใช้ทดลองบน exe ติดตั้งจริง (PID 29312) — Settings combo เลือก `medium` + ถอดเสียงได้; โมเดล download จาก HF ผ่าน proxy + load-verify ก่อนติดตั้ง → `docs/TEST_REPORT.md` §5j; ไปต่อ Round 3 (Record + WASAPI loopback)
+
 ### Added — Round 2 (Meetily-inspired): เลือกโมเดล STT ได้ใน Settings + wizard (2026-12-15)
 - ผู้ใช้เลือกโมเดล faster-whisper จากโมเดลที่**ติดตั้งจริงในเครื่อง** (สแกน `tools/models/faster-whisper-*` ผ่าน `available_stt_models()`) แทนการพิมพ์ชื่อเอง
 - Settings: การ์ดใหม่ "Speech-to-Text (STT) — ทำงานในเครื่องเท่านั้น" — combo เติมจากโมเดลที่พบ + ค่าที่ config เลือกอยู่ (ระบุ "ไม่พบในเครื่อง" ถ้าไม่มีจริง) + default small/medium; เลือกแล้ว persist ทันที (`cfg.stt_model` → มีผลกับงาน pipeline ถัดไป)

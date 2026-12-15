@@ -311,6 +311,17 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 
 **Round 1 ปิดอย่างเป็นทางการ 2026-12-15** — A1–A4 + #38 + #39/#40 ครบ; ไปต่อ Round 2 (เลือกโมเดล STT)
 
+## 5j. หลักฐาน manual check: Round 2 — เลือกโมเดล STT (2026-12-15)
+
+ผู้ใช้ทดสอบบน exe ที่ติดตั้งจริง (PID 29312, build Round 2):
+
+| รายการ | ผล | หลักฐาน |
+|---|---|---|
+| การ์ด STT ใน Settings + เลือกโมเดลได้ | **VERIFIED** | ผู้ใช้: "ทดลองใช้ ใช้โมเดล medium ได้แล้วครับ" |
+| โมเดล `medium` ติดตั้งในเครื่อง + ใช้ถอดเสียงได้ | **VERIFIED** | download จาก HF `Systran/faster-whisper-medium` ผ่าน proxy (model.bin 1457.1 MB) + load-verify `WhisperModel(int8)` OK ก่อนติดตั้ง + copy เข้าแอป (4 ไฟล์ 1459.7 MB) |
+
+**Round 2 ปิดอย่างเป็นทางการ 2026-12-15** — ไปต่อ Round 3 (Record audio + WASAPI loopback spike)
+
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน
