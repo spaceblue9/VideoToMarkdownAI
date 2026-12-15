@@ -15,11 +15,11 @@
 | Player | VLC ติดตั้ง (`C:\Program Files\VideoLAN\VLC\vlc.exe`); **mpv 0.42.0 ติดตั้งแล้ว** (`C:\Program Files\MPV Player\mpv.exe` — winget `shinchiro.mpv`) |
 | เครือข่าย | Python TLS ไป pypi/github ถูกบล็อก (WinError 10054); **มี live API test แล้ว**: Open WebUI ที่ `https://172.29.84.14` (CA: "Open WebUI Local CA" → `certs/openwebui_local_ca.pem`) |
 
-## 2. ผลรันล่าสุด (2026-12-15, ครั้งที่สิบสี่ — Round 1 อ้างอิง Meetily: Transcript tab + Copy/Export/Re-run + Drag-and-drop + ขนาดฟอนต์)
+## 2. ผลรันล่าสุด (2026-12-15, ครั้งที่สิบห้า — บั๊ก #38 ขนาดฟอนต์ไม่เปลี่ยน + regression; ก่อนหน้า Round 1 = ครั้งที่สิบสี่)
 
 ```
 > python -m pytest        (เครื่องนี้ — videomd:// ลงทะเบียนจริงอยู่)
-350 passed, 4 skipped
+351 passed, 4 skipped
 
 > python -m ruff check app scripts tests entry_videomd.py
 All checks passed!
@@ -27,6 +27,8 @@ All checks passed!
 > python scripts\check_encoding.py
 suspect chars: 0
 ```
+
+(ก่อนหน้า: 2026-12-15 ครั้งที่สิบสี่ = 350 + 4 หลัง Round 1 (Meetily) A1–A4 — Transcript tab/Copy/Export/Re-run/DnD/font scale; ตรวจ layout ด้วย offscreen screenshot 5 รูปก่อน ship)
 
 (ก่อนหน้า: 2026-12-14 ครั้งที่สิบสาม = 336 + 4 หลังบั๊ก #35 proxy_url — carrier ผ่าน save/snapshot/profiles ครบ + ช่อง Proxy UI + regression 3 + verify live ผ่าน proxy 200/466 models)
 
@@ -44,11 +46,11 @@ suspect chars: 0
 
 Skip 4 รายการ: `test_find_player_none_available` (เครื่องนี้มี VLC ติดตั้งจริง) + 3 `test_protocol_registration` (skip โดย design เมื่อ `videomd://` ถูก register อยู่ — "refusing to disturb"; ยืนยัน Suite เขียวเต็มเมื่อ unregister ครั้งล่าสุด 2026-12-11)
 
-## 3. จำนวน tests แยกไฟล์ (354 collected = 350 passed + 4 skipped)
+## 3. จำนวน tests แยกไฟล์ (355 collected = 351 passed + 4 skipped)
 
 | ไฟล์ | จำนวน | ครอบคลุม |
 |---|---|---|
-| tests/unit/test_round1_meetily_ui.py | 14 | **Round 1 (อ้างอิง Meetily, 2026-12-15)**: A4 font scale (apply+save+pre-select ใกล้ค่าสุด, re-layout แล้วชื่อ widget provider เดิมครบ), A1 transcript tab (โหลด segments, ข้าม text ว่าง, timestamp, คลิก → `videomd://open?id=...&t=...`), A1 sidecar หาย → hint, A2 คัดลอกเข้า clipboard, A2 Export .txt/.html (.md ต้นฉบับไม่ถูกแตะ), A2 Re-run (reset state+overwrite set, ปิดระหว่าง running, spawn worker แชร์ set เดียวกัน, dialog No → ไม่แตะงาน), A3 drop ไฟล์+โฟลเดอร์สแกนย่อย (กรอง .txt), A3 drop ไม่มีไฟล์รองรับ → แจ้ง |
+| tests/unit/test_round1_meetily_ui.py | 15 | **Round 1 (อ้างอิง Meetily, 2026-12-15)**: A4 font scale (apply+save+pre-select ใกล้ค่าสุด, re-layout แล้วชื่อ widget provider เดิมครบ, **บั๊ก #38: QSS ต้องมี font-size ตามสเกล + bound 9/22pt**), A1 transcript tab (โหลด segments, ข้าม text ว่าง, timestamp, คลิก → `videomd://open?id=...&t=...`), A1 sidecar หาย → hint, A2 คัดลอกเข้า clipboard, A2 Export .txt/.html (.md ต้นฉบับไม่ถูกแตะ), A2 Re-run (reset state+overwrite set, ปิดระหว่าง running, spawn worker แชร์ set เดียวกัน, dialog No → ไม่แตะงาน), A3 drop ไฟล์+โฟลเดอร์สแกนย่อย (กรอง .txt), A3 drop ไม่มีไฟล์รองรับ → แจ้ง |
 | tests/integration/test_pipeline_sidecar.py | 1 | **A1**: pipeline เขียน `<stem>.transcript.json` ข้าง .md เสมอ (artifact temp ถูกลบ) — `Transcript.from_dict` round-trip + artifact kind `transcript_sidecar` |
 | tests/unit/test_markdown_preview_tools.py | 26 | **เครื่องมือ Markdown (2026-12-14)**: renderer `md_to_html()` (heading/bold/code/highlight/fence/mermaid label/details allowlist/script escape/videomd ทั้ง `&`+`&amp;`), allowlist สคีมี RFC (javascript:/file:/data-text ปฏิเสธ — colon เดียว), ภาพ relative → file URL, toolbar 7+4 ปุ่ม, **pane align (เครื่องมือข้างเฟรมถูกข้าง)**, snippet ห่อ/placeholder, ซูมฟอนต์, ค้นหา N/ทั้งหมด, save confirm AC-18, b64 bound 10MB |
 | tests/unit/test_job_provider_display.py | 2 | **บั๊ก #33 (2026-12-14)**: ImportPage สร้าง job พร้อม provider/model จาก cfg + คอลัมน์ 5 แสดง "ไม่ระบุ" เมื่อ NULL (ไม่ใช่ "/") |
@@ -332,6 +334,7 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 
 36. **อักษรจีนปนในโค้ดใหม่ 3 จุด** ระหว่างเขียน Round 1 — comment 2 จุด (`jobs.py`, `queue_view.py` — คำจีนความหมายว่า "จะถูก") + dialog text 1 จุด (`import_dialog.py` — คำจีนความหมายว่า "กำลังจะ") — encoding guard จับได้ทั้งหมดก่อน commit → แก้ทันทีทุกจุด (ยืนยันว่า guard ทำงานตาม-designed); บทเรียน: การพิมพ์ไทย-ปนอังกฤษเร็ว ๆ มีแนวโน้มหลุด CJK → guard ต้องรันหลังทุก edit เสมอ
 37. **เทสต์ใหม่ 2 ตัว fail ครั้งแรกจากตัวเทสต์เอง (ไม่ใช่ product code)**: (ก) `_FakeWorker` ขาด `wait_finished()` → `_update_buttons` AttributeError — จริง ๆ แล้วเป็นหลักฐานดีว่า gating path ถูกเรียกใน flow Re-run; (ข) assertion ของ export .txt มีอักษรเวียดนามปนในข้อความทดสอบเอง → encoding guard จับ → แก้เป็นข้อความไทยสะอาด; บทเรียน: ข้อความทดสอบเองก็ติดโรคเดียวกัน — guard ต้องครอบคลุม `tests/` (ครอบคลุมอยู่แล้ว)
+38. **เปลี่ยนขนาดฟอนต์ใน Settings แล้ว "ไม่เห็นเปลี่ยนเลย"** (พบทันทีหลัง ship Round 1 — ผู้ใช้ทดสอบจริง): ต้นเหตุ (reproduce ด้วย offscreen วัด font ของ widget จริง — app.font=16.5pt แล้วแต่ widget ยัง 9.0pt): QSS กติกา `* { font-family }` บังคับให้ทุก widget resolve ฟอนต์จาก stylesheet ล้วน — ขนาดที่ไม่ระบุใน QSS ตกกลับ default 9pt **ไม่สืบทอดจาก `QApplication.setFont()`** → ตั้ง font อย่างเดียวไม่มีผลกับ UI; ยิ่งกว่านั้น `MainWindow` เดิมส่ง `self` เข้า `apply_font_scale` (ตั้งผลบน window เท่านั้น ไม่ใช่ app) และเทสต์ A4 เดิมวัดแค่ `qapp.font()` จึงผ่านทั้งที่ UI ไม่เปลี่ยน → แก้: (ก) `app_stylesheet(scale)` ฝัง `font-size: Npt` ในกฎ `*`; (ข) `apply_font_scale()` ตั้งทั้ง app font + re-apply stylesheet (bound scale 0.75–2.0 → 9–22pt); (ค) `MainWindow` เรียกบน `QApplication.instance()`; (ง) `apply_theme(app, scale)` รองรับ scale ตั้งแต่ต้น; หลักฐาน: screenshot เทียบ 1.0 vs 1.5 ตัวอักษร/ปุ่ม/sidebar ใหญ่ขึ้นชัดเจน; regression 1 (`test_font_scale_bug38_stylesheet_carries_font_size`) → suite **351 + 4**; บทเรียน: เทสต์ฟีเจอร์ที่ผู้ใช้เห็นต้องวัดสิ่งที่ render จริง (QSS/widget font) ไม่ใช่ค่ากลางอย่าง `qapp.font()` เท่านั้น
 
 ## 7. วิธีรันซ้ำ
 

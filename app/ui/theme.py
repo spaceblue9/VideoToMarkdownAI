@@ -26,21 +26,31 @@ FONT_FAMILY = "Segoe UI"  # glyph ไทย fallback อัตโนมัติ
 BASE_FONT_PT = 11.0       # ขนาดพื้นฐาน — ui_font_scale คูณเข้า (A4: ผู้ใช้เลือกขนาดฟอนต์ได้)
 
 
+def _scaled_pt(scale: float) -> float:
+    return max(9.0, min(24.0, BASE_FONT_PT * max(0.75, min(2.0, float(scale)))))
+
+
 def apply_font_scale(app, scale: float) -> None:
     """ตั้งขนาดฟอนต์ทั้งแอปจาก ui_font_scale (เรียกจาก Settings — มีผลทันที).
 
-    bound 9..24 pt กันค่าผิด ๆ ทำให้ UI reading ไม่ได้; widget ที่ไม่ override
-    font เอง will สืบทอดจาก QApplication อัตโนมัติ
+    บั๊ก #38: การตั้ง font บน QApplication อย่างเดียว**ไม่พอ** — QSS กติกา
+    ``* { font-family }`` บังคับให้ทุก widget resolve ฟอนต์จาก stylesheet ล้วน
+    และ properties ที่ไม่ระบุใน QSS (รวมขนาด) ตกกลับ default 9pt ไม่สืบทอดจาก
+    QApplication → วิธีที่ได้ผลจริงคือฝัง ``font-size`` ใน QSS เอง (re-apply
+    stylesheet) + ตั้ง font ของ QApplication ไว้ให้ widget ที่ไม่โดน QSS match
     """
-    scale = max(0.75, min(2.0, float(scale)))
+    pt = _scaled_pt(scale)
     f = app.font()
-    f.setPointSizeF(max(9.0, min(24.0, BASE_FONT_PT * scale)))
+    f.setPointSizeF(pt)
     app.setFont(f)
+    app.setStyleSheet(app_stylesheet(scale))
 
 
-def app_stylesheet() -> str:
+def app_stylesheet(scale: float = 1.0) -> str:
+    pt = _scaled_pt(scale)
     return f"""
-* {{ font-family: "{FONT_FAMILY}", "Leelawadee UI", "Tahoma", sans-serif; }}
+* {{ font-family: "{FONT_FAMILY}", "Leelawadee UI", "Tahoma", sans-serif;
+     font-size: {pt:g}pt; }}
 
 QWidget {{ background: {BG}; color: {TEXT}; }}
 QMainWindow::separator, QSplitter::handle {{ background: transparent; width: 6px; height: 6px; }}
@@ -164,9 +174,10 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
 
-def apply_theme(app) -> None:
+def apply_theme(app, scale: float = 1.0) -> None:
     """ตั้ง font + stylesheet ให้ QApplication (เรียกครั้งเดียวหลังสร้าง app)."""
     f = app.font()
     f.setFamily(FONT_FAMILY)
+    f.setPointSizeF(_scaled_pt(scale))
     app.setFont(f)
-    app.setStyleSheet(app_stylesheet())
+    app.setStyleSheet(app_stylesheet(scale))

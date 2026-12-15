@@ -4,12 +4,18 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #38 (2026-12-15): เปลี่ยนขนาดฟอนต์ใน Settings แล้ว "ไม่เห็นเปลี่ยนเลย" (พบทันทีหลัง ship Round 1)
+- อาการ: ผู้ใช้เลือก "ใหญ่"/"ใหญ่ขึ้น" ที่ Settings → การแสดงผล → UI ไม่มีอะไรเปลี่ยนเลย (การทดสอบแรกไม่ผ่าน acceptance)
+- ต้นเหตุ (reproduce ด้วย offscreen วัด font ของ widget จริง): QSS กติกา `* { font-family }` บังคับให้ทุก widget resolve ฟอนต์จาก stylesheet ล้วน — properties ที่ไม่ระบุใน QSS (รวม**ขนาด**) ตกกลับ default 9pt ไม่สืบทอดจาก `QApplication.setFont()` → การตั้ง font อย่างเดียวไม่มีผลกับ UI ที่ render; เทสต์ A4 เดิมวัดแค่ `qapp.font()` จึงผ่านทั้งที่ UI ไม่เปลี่ยน (บทเรียน: เทสต์ต้องวัดสิ่งที่ผู้ใช้เห็น ไม่ใช่ค่ากลาง)
+- แก้: `app_stylesheet(scale)` ฝัง `font-size: Npt` ในกฎ `*` เอง + `apply_font_scale()` ตั้งทั้ง `app.setFont` และ **re-apply stylesheet** (bound: scale 0.75–2.0 → 9–22pt) + `MainWindow` เรียกบน `QApplication.instance()` (เดิมส่ง `self` — ตั้งผลบน window เท่านั้น) + `apply_theme(app, scale)` รองรับ scale ตั้งแต่ต้น
+- หลักฐาน: screenshot เทียบ 1.0 vs 1.5 (offscreen) — ตัวอักษร/ปุ่ม/sidebar ใหญ่ขึ้นชัดเจน; regression ใหม่ 1 (`test_font_scale_bug38_stylesheet_carries_font_size`: QSS มี font-size ตามสเกล + bound สองทาง) → suite **351 passed + 4 skipped**
+
 ### Added — Round 1 (อ้างอิง Meetily, 2026-12-15): Transcript tab + Copy/Export/Re-run + Drag-and-drop + ขนาดฟอนต์
 - A1 **แท็บ Transcript** ในหน้า Completed (`QTabWidget` "เอกสาร"/"Transcript"): pipeline เขียน transcript เป็น **sidecar `<stem>.transcript.json` ข้าง .md เสมอ** (artifact เดิมอยู่ใน temp ถูกลบตอนจบงาน) → แท็บแสดงทุกท่อนพร้อม timestamp, **คลิกท่อน → เปิดวิดีโอที่วินาทีนั้น** ผ่าน `videomd://` (mpv adapter เดิม); ท่อน text ว่างถูกข้าม; ไม่มี sidecar → hint บอกวิธีแก้
 - A2 **คัดลอก + Export**: ปุ่ม "คัดลอก" (clipboard) + "Export…" (.txt/.html — ไฟล์ .md ต้นฉบับไม่ถูกแตะ); ปุ่ม **"รันซ้ำ (Re-run)"** ในหน้า Queue: confirm dialog AC-18 ก่อนเสมอ (เขียนทับ .md เดิม), งาน completed/failed/cancelled เท่านั้น, `QueueWorker` รับ `overwrite_job_ids` (set แชร์กับ worker ที่รันอยู่), วิดีโอต้นฉบับไม่ถูกแตะ
 - A3 **Drag-and-drop** เข้าหน้า Import: ลากไฟล์ .mp4 หรือโฟลเดอร์ (สแกนย่อยตาม checkbox recursive) — รับเฉพาะ .mp4, ลากแล้วไม่มีไฟล์รองรับ → แจ้งทันทีพร้อมรายการค้างเดิมไม่หาย
 - A4 **ขนาดฟอนต์ทั้งแอป**: การ์ด "การแสดงผล" ใน Settings (ปกติ/ใหญ่/ใหญ่ขึ้น/ใหญ่มาก = 1.0/1.15/1.3/1.5) — เปลี่ยนทันที + บันทึก `ui_font_scale`; `theme.apply_font_scale()` (bound 9–24pt); หน้า Settings re-layout เป็น **section card + scroll** ("การแสดงผล" + "AI Provider") แบบ Meetily Preferences — ชื่อ widget เดิมครบทุกตัว (เทสต์เดิมไม่แตะ)
-- regression ใหม่ 15 (`test_round1_meetily_ui.py` 14 + `test_pipeline_sidecar.py` 1) → suite **350 passed + 4 skipped**, ruff clean, guard 0
+- regression ใหม่ 15 (`test_round1_meetily_ui.py` 14 + `test_pipeline_sidecar.py` 1) → suite **350 passed + 4 skipped**, ruff clean, guard 0 → ต่อด้วยบั๊ก #38 (font scale ไม่เห็นผล) + regression 1 → **351 passed + 4 skipped**
 
 ### Fixed — บั๊ก #35 (2026-12-14): OpenRouter Test Connection ไม่ผ่าน — เครือข่ายบังคับ proxy แต่ httpx ไม่อ่าน IE settings
 - หลักฐาน: PowerShell `Invoke-WebRequest https://openrouter.ai/api/v1/models` = 200 แต่ Python `httpx.get()` = `ConnectError [WinError 10054]`; ระบบมี `ProxyEnable=1, ProxyServer=http://muproxy-basic.mahidol:8080` (PowerShell/เบราว์เซอร์อ่านอัตโนมัติ, httpx ไม่) — ยืนยันว่าผ่าน proxy ได้ (HTTP 200, 466 models)

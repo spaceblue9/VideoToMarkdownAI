@@ -19,7 +19,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.resize(1200, 760)
         from . import theme
 
-        theme.apply_font_scale(self, self.cfg.ui_font_scale)
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            # บั๊ก #38: ต้องตั้งบน QApplication (font + re-apply QSS ที่มี font-size)
+            theme.apply_font_scale(app, self.cfg.ui_font_scale)
 
         splitter = QtWidgets.QSplitter(self)
         splitter.setHandleWidth(6)

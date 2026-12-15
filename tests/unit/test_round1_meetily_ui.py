@@ -51,6 +51,33 @@ def test_font_scale_choice_applies_saves_and_presets(qapp, cfg):
     assert page2.font_scale.currentData() == 1.5
 
 
+def test_font_scale_bug38_stylesheet_carries_font_size(qapp, cfg):
+    """บั๊ก #38: ผู้ใช้เปลี่ยนขนาดฟอนต์ใน Settings แล้ว'ไม่เห็นเปลี่ยนเลย'.
+
+    ต้นเหตุ: QSS กติกา ``* { font-family }`` บังคับให้ widget ทุกตัว resolve
+    ฟอนต์จาก stylesheet ล้วน — ขนาดที่ไม่ได้ระบุใน QSS ตกกลับ default 9pt
+    ไม่สืบทอดจาก QApplication.setFont → การตั้ง font อย่างเดียวไม่มีผลกับ UI
+    วิธีแก้ที่ได้ผล: ฝัง font-size ใน QSS เอง + re-apply stylesheet ทุกครั้ง
+    ที่สเกลเปลี่ยน (เทสต์เดิมวัดแค่ qapp.font() จึงผ่านทั้งที่ UI ไม่เปลี่ยน)
+    """
+    from app.ui import theme
+    from app.ui.provider_settings import ProviderSettingsPage
+
+    theme.apply_font_scale(qapp, 1.0)
+    assert "font-size: 11pt" in qapp.styleSheet()
+
+    page = ProviderSettingsPage(cfg)
+    page.font_scale.setCurrentIndex(page.font_scale.findData(1.5))
+    # ต้องทั้ง font ของ app และ QSS (ตัวที่ widget จริงใช้ render)
+    assert qapp.font().pointSizeF() == pytest.approx(16.5)
+    assert "font-size: 16.5pt" in qapp.styleSheet()
+    # bound: scale clamp 0.75..2.0 → pt clamp 9..22 (BASE 11pt × 2.0)
+    theme.apply_font_scale(qapp, 99.0)
+    assert "font-size: 22pt" in qapp.styleSheet()
+    theme.apply_font_scale(qapp, 0.1)
+    assert "font-size: 9pt" in qapp.styleSheet()
+
+
 def test_settings_keeps_all_provider_widgets(qapp, cfg):
     """A4 re-layout ต้องไม่ทำชื่อ widget เดิมหายไป (กติกา: tests เก่ายังใช้ได้)."""
     from app.ui.provider_settings import ProviderSettingsPage
