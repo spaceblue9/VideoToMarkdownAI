@@ -42,6 +42,47 @@ def rolling_context(texts: list[str], max_chars: int = 200) -> str:
     return joined[-max_chars:] if joined else ""
 
 
+class RepeatGuard:
+    """บั๊ก #42: กัน Whisper hallucination loop บนหน้า Record.
+
+    เสียงเพลง/เงียบ/คุณภาพต่ำ ทำให้โมเดล output ข้อความเดิมหรือคล้ายเดิมซ้ำ
+    ข้ามหน้าต่าง 5 วิ (พบจาก manual check: ประโยคเดิมซ้ำ 7-12 ครั้งต่อเนื่อง
+    หลายสิบวินาที) — guard นี้เก็บเฉพาะ occurrence แรกแล้วตัดที่คล้ายกับ
+    ข้อความที่เก็บไว้ล่าสุดเกินเกณฑ์ (SequenceMatcher ratio >= similarity)
+
+    ข้อความที่ถูกตัดจะไม่ถูกส่งเข้า rolling_context ด้วย (กัน context ป้อน
+    fuel ให้ loop) และ trade-off: ท่อนซ้ำโดยเจตนา (เช่น ท่อนฮุกเพลง) จะถูก
+    ยุบเหลือครั้งเดียว — เหมาะกับเนื้อหาบรรยาย/เสียงพูดซึ่งเป็น use case หลัก
+
+    pure + stateful ในตัว — test ได้ไม่ต้องมี audio จริง
+    """
+
+    def __init__(self, similarity: float = 0.85, history: int = 2):
+        self._similarity = similarity
+        self._history = max(1, history)
+        self._recent: list[str] = []
+
+    @staticmethod
+    def _normalize(text: str) -> str:
+        # เก็บเฉพาะอักษร/ตัวเลข lowercase — ตัดเว้นวรรค/เครื่องหมาย/ตัวพิมพ์
+        return "".join(ch for ch in text.lower() if ch.isalnum())
+
+    def accept(self, text: str) -> bool:
+        """True = ข้อความใหม่ (ให้แสดง); False = ซ้ำข้อความล่าสุด (ให้ตัดทิ้ง)."""
+        import difflib
+
+        norm = self._normalize(text)
+        if not norm:
+            return False
+        for prev in self._recent:
+            if difflib.SequenceMatcher(None, norm, prev).ratio() >= self._similarity:
+                return False
+        self._recent.append(norm)
+        if len(self._recent) > self._history:
+            del self._recent[0]
+        return True
+
+
 def build_transcript_markdown(segments: list[tuple[float, float, str]],
                               duration_seconds: float,
                               translations: dict[tuple[float, float], str] | None = None
@@ -353,6 +394,7 @@ class RecordPage(QtWidgets.QWidget):
             self._finish_translation_queue()
             return
         context = ""  # Round 4.1: initial_prompt ต่อเนื่องข้ามหน้าต่าง STT
+        guard = RepeatGuard()  # บั๊ก #42: ตัด hallucination loop (ข้อความซ้ำข้ามหน้าต่าง)
         while True:
             try:
                 item = window_queue.get(timeout=0.2)
@@ -371,7 +413,9 @@ class RecordPage(QtWidgets.QWidget):
                 continue
             texts: list[str] = []
             for start, end, text in offset_segments(t.segments, item.offset_seconds):
-                if text.strip():
+                # บั๊ก #42: guard.accept() = False -> ข้อความซ้ำ (loop) ไม่แสดง
+                # และไม่เข้า context (ตัด fuel ของ loop) และไม่เข้าคิวแปล
+                if text.strip() and guard.accept(text):
                     texts.append(text)
                     self._bridge.segment.emit(start, end, text)
                     if self._translate_enabled:

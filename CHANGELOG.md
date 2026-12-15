@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #42: Whisper hallucination loop บนหน้า Record (2026-12-15)
+- ผู้ใช้ manual check พบ (`output-program/transcript.md`): ประโยคเดิมซ้ำ 7-12 ครั้งติดกัน ("ใจความรัก Happy Transformation" ×7, "คำว่าคิดสรัสท์ยังไม่มีทางศัตรู" ×12) — ต้นเหตุ: ไฟล์อัด 264 วิ แต่วิดีโอต้นฉบับมีเพียง 125 วิ → ช่วงท้ายเป็นเงียบ/เสียงค้างที่โมเดล hallucinate ซ้ำ + หน้า Record ตัดเสียงเป็นหน้าต่าง 5 วิถอดอิสระต่อกัน + rolling context (Round 4.1) ป้อนข้อความ loop กลับเป็น initial_prompt (เชื้อซ้ำ)
+- แก้: `RepeatGuard` ใน `record_page.py` — normalize (alnum/lowercase) + `SequenceMatcher.ratio() >= 0.85` เทียบกับข้อความที่รับล่าสุด 2 รายการ → ตัดซ้ำ/คล้ายซ้ำ; ข้อความที่ถูกตัดไม่ emit ไม่เข้าคิวแปล และไม่เข้า context (ตัด fuel ของ loop); trade-off: ท่อนซ้ำโดยเจตนา (ฮุกเพลง) ยุบเหลือครั้งเดียว
+- หมายเหตุ: วิดีโอที่มีไฟล์ในเครื่อง → ใช้หน้า Queue (ถอดทั้งไฟล์ pass เดียว) คุณภาพดีกว่า Record เสมอ; Record เหมาะกับถอด realtime เมื่อไม่มีไฟล์ต้นฉบับ
+- regression 6 → suite **392 passed + 4 skipped** (396 collected)
+
 ### Added — Round 4.1: STT context ต่อเนื่องข้ามหน้าต่าง (คุณภาพการถอดบนหน้า Record) (2026-12-15)
 - ผู้ใช้ manual check Round 4 พบ: ถอดเพลง/พูดแล้วท่อนถูกตัดกลางประโยคข้ามหน้าต่าง 5 วิ + ภาษาอาจสลับตอน auto-detect ต่อหน้าต่าง
 - แก้: `WhisperEngine.transcribe(..., initial_prompt=)` (backward-compat, bound 400 chars) + `rolling_context()` ใน record_page — หน้าต่างถัดไปรับ 2 ท่อนล่าสุดเป็น context → ประโยคต่อเนื่อง + ภาษานิ่ง; pipeline วิดีโอเดิมไม่ส่ง prompt = พฤติกรรมเดิมทุกประการ

@@ -223,3 +223,93 @@ def test_transcribe_passes_initial_prompt_to_model():
     # ไม่ส่ง prompt = ไม่มี key (พฤติกรรมเดิมของ pipeline วิดีโอ)
     eng.transcribe("x.wav", video_id="v", duration_seconds=5.0)
     assert "initial_prompt" not in fake.kwargs
+
+
+# ---------------------------------------------------------------- บั๊ก #42: repeat guard
+def test_repeat_guard_collapses_identical_repeats():
+    from app.ui.record_page import RepeatGuard
+
+    g = RepeatGuard()
+    results = [g.accept("ใจความรัก Happy Transformation") for _ in range(5)]
+    assert results == [True, False, False, False, False]
+
+
+def test_repeat_guard_catches_near_duplicate_variants():
+    """หลักฐาน manual check ผู้ใช้: 'ยังไม่มี' vs 'ยังมี' ต่างกัน 1-2 อักษร — ยังเป็น loop."""
+    from app.ui.record_page import RepeatGuard
+
+    g = RepeatGuard()
+    assert g.accept("คำว่าคิดสรัสท์ยังไม่มีทางศัตรู") is True
+    assert g.accept("คำว่าคิดสรัสท์ยังมีทางศัตรู") is False       # near-duplicate
+    assert g.accept("คำว่าคิดสรัสท์ยังไม่มีทางศัตรู") is False  # exact repeat
+
+
+def test_repeat_guard_allows_distinct_sentences():
+    from app.ui.record_page import RepeatGuard
+
+    g = RepeatGuard()
+    assert g.accept("สวัสดีครับ วันนี้จะมาพูดเรื่องนิสัย") is True
+    assert g.accept("นิสัยเป็นผลลัพธ์ของพฤติกรรมที่ซ้ำๆ") is True
+    assert g.accept("พูดถึงวงจรของนิสัยกันต่อครับ") is True
+    # กลับมาพูดหัวข้อเดิมแต่คนละประโยค — history=2 จับคู่เฉพาะ 2 ล่าสุด จึงไม่โดน catch
+    assert g.accept("วันนี้อากาศดีมากครับ") is True
+
+
+def test_repeat_guard_ignores_empty_and_punctuation():
+    from app.ui.record_page import RepeatGuard
+
+    g = RepeatGuard()
+    assert g.accept("") is False
+    assert g.accept("   ") is False
+    assert g.accept("...") is False
+    assert g.accept("มีเนื้อหา") is True  # ข้อความว่างต้องไม่ปนเปื้อน history
+
+
+def test_repeat_guard_normalizes_case_space_punct():
+    from app.ui.record_page import RepeatGuard
+
+    g = RepeatGuard()
+    assert g.accept("Happy Transformation!") is True
+    assert g.accept("happy  transformation") is False  # ต่าง_case/เว้นวรรค/เครื่องหมาย = ของเดิม
+
+
+def test_run_stt_suppresses_loop_end_to_end(qapp, monkeypatch):
+    """บั๊ก #42 ระดับ flow: engine ปลอม output ประโยคเดิมทุกหน้าต่าง 5 วิ ->
+
+    bridge emit ครั้งเดียว, คิวแปลได้ 1 ข้อความ, window แรกเริ่มจาก context ว่าง
+    """
+    import queue
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    LOOP = "คำว่าคิดสรัสท์ยังไม่มีทางศัตรู"
+    prompts: list[str] = []
+
+    class FakeEngine:
+        def __init__(self, opts):
+            pass
+
+        def transcribe(self, path, *, video_id, duration_seconds, initial_prompt=""):
+            prompts.append(initial_prompt)
+            seg = SimpleNamespace(start=0.0, end=4.0, text=LOOP)
+            return SimpleNamespace(segments=[seg])
+
+    monkeypatch.setattr("app.transcription.whisper_engine.WhisperEngine", FakeEngine)
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._translate_enabled = True
+
+    emitted: list[str] = []
+    page._bridge.segment.connect(lambda s, e, t: emitted.append(t))
+
+    q: queue.Queue = queue.Queue()
+    for i in range(5):
+        q.put(SimpleNamespace(wav_path="x.wav", offset_seconds=i * 5.0))
+    q.put(None)
+    page._run_stt(q)
+
+    assert emitted == [LOOP]                 # 5 หน้าต่างข้อความเดิม -> emit ครั้งเดียว
+    assert prompts[0] == ""                  # window แรกไม่มี context
+    items = list(page._translate_queue.queue)
+    assert items == [(0.0, 4.0, LOOP), None]  # คิวแปล 1 ข้อความ + sentinel ปิดงาน
