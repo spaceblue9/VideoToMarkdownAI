@@ -118,7 +118,11 @@ class WhisperEngine:
                 # preserve partial artifacts when valid (blueprint 8.2)
                 break
             segs.append(Segment(id=len(segs), start=round(float(seg.start), 2),
-                                end=round(float(seg.end), 2), text=seg.text.strip()))
+                                end=round(float(seg.end), 2), text=seg.text.strip(),
+                                # บั๊ก #43: เก็บ confidence ไว้ให้ gate ฝั่ง Record ใช้
+                                # (getattr = ปลอดภัยกับ fake segment ในเทสต์)
+                                avg_logprob=getattr(seg, "avg_logprob", None),
+                                no_speech_prob=getattr(seg, "no_speech_prob", None)))
             now = time.time()
             if progress_callback and now - last_progress > 0.5:
                 frac = min(0.99, float(seg.end) / duration_seconds) if duration_seconds > 0 else 0.0

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #43: Record ถอดข้อความปนภาษา (จีน/อังกฤษ) + การแปลตายทั้งเซสชันจาก TLS ชั่วคราว (2026-12-15)
+- ผู้ใช้ manual check พบ (screenshot): บรรยาย/พูดไทยแต่ output ปนจีน (如 "感叹那是好", "西瓜"), อังกฤษ ("I lost it. Have you yet?") สลับกับไทยเพี้ยน + กล่อง translation ล้ม `[SSL: CERTIFICATE_VERIFY_FAILED]` แล้วหยุดทั้งเซสชัน despite server จริงปกติ (ตรวจซ้ำแล้ว: OpenSSL+CA bundle, httpx+bundle → 200, `create_provider()` จาก config → generate OK)  <!-- guard:allow-cjk -->
+- ต้นเหตุถอดเสียง: `stt_language: ""` (auto) → Whisper **detect ภาษาแยกต่อหน้าต่าง 5 วิ** (หน้าต่างไม่ชัด/มีเพลง → detect ผิดเป็น zh/en) + confidence (`avg_logprob`/`no_speech_prob`) จาก faster-whisper ถูกทิ้ง → ท่อนเพลง/ไม่ชัดถูกแสดง
+- แก้ A — **language lock**: `SegmentGate.observe_language()` ล็อกภาษาจากหน้าต่างแรกที่ผ่าน confidence (มี segment speech-like; หน้าต่างเพลงไม่ล็อกกันภาษาผิด) → ดัน `engine.options.language` สำหรับหน้าต่างถัดไป + แสดง "ภาษา: th (ล็อกทั้งเซสชัน)" บน GUI; ผู้ใช้ระบุภาษาใน Settingsไว้ = ล็อกตามการตั้งค่าตั้งแต่ต้น
+- แก้ B — **confidence + script gate**: `Segment` รับ `avg_logprob`/`no_speech_prob` (ไม่ serialize — sidecar schema v1 คงที่, regression ล็อกไว้); `SegmentGate.keep()` ตัดท่อน `no_speech_prob > 0.60` หรือ `avg_logprob < -1.30` (เพลง/ไม่ชัด) + ท่อนที่อักษรส่วนใหญ่เป็นสคริปต์แปลกเทียบภาษาที่ล็อก (จีน/ญี่ปุ่น/เกาหลีปนบทไทย — ไทยปนอังกฤษ/ตัวเลขstillได้เพราะ latin ใน set ที่คาดหวังของ th); นับสถิติ + แสดงบรรทัดสถานะใต้การ์ดควบคุม
+- แก้ D — **translation retry**: worker เดิมล้มครั้งเดียว `failed=True` ทั้งเซสชัน → ตอนนี้ error transient (TLS/network/timeout/429/5xx ตาม `retryable` + httpx TransportError ดิบ) retry ท่อนเดิม 2 ครั้ง (backoff 2s/5s); transient ติดกันครบ 3 ท่อนค่อยรายงานครั้งเดียวแล้วหยุด; auth/config/format = หยุดทันที; ข้อความ error TLS เพิ่มคำชี้แนะ "ตรวจ CA bundle ใน Settings → Provider + Test Connection"
+- AC-10 คงเดิม: ไม่มี implicit fallback ข้าม provider; การอัด/ถอดเสียงไม่หยุดเมื่อการแปลล้ม
+- regression 12 (`test_round4_translation.py`: gate confidence/script/language-lock/info text, engine carries stats + schema v1 คงที่, end-to-end `_run_stt` lock+drop, transient classification, TLS guidance, worker retry/give-up/stops-fast) → suite **404 passed + 4 skipped** (408 collected)
+
 ### Fixed — บั๊ก #42: Whisper hallucination loop บนหน้า Record (2026-12-15)
 - ผู้ใช้ manual check พบ (`output-program/transcript.md`): ประโยคเดิมซ้ำ 7-12 ครั้งติดกัน ("ใจความรัก Happy Transformation" ×7, "คำว่าคิดสรัสท์ยังไม่มีทางศัตรู" ×12) — ต้นเหตุ: ไฟล์อัด 264 วิ แต่วิดีโอต้นฉบับมีเพียง 125 วิ → ช่วงท้ายเป็นเงียบ/เสียงค้างที่โมเดล hallucinate ซ้ำ + หน้า Record ตัดเสียงเป็นหน้าต่าง 5 วิถอดอิสระต่อกัน + rolling context (Round 4.1) ป้อนข้อความ loop กลับเป็น initial_prompt (เชื้อซ้ำ)
 - แก้: `RepeatGuard` ใน `record_page.py` — normalize (alnum/lowercase) + `SequenceMatcher.ratio() >= 0.85` เทียบกับข้อความที่รับล่าสุด 2 รายการ → ตัดซ้ำ/คล้ายซ้ำ; ข้อความที่ถูกตัดไม่ emit ไม่เข้าคิวแปล และไม่เข้า context (ตัด fuel ของ loop); trade-off: ท่อนซ้ำโดยเจตนา (ฮุกเพลง) ยุบเหลือครั้งเดียว

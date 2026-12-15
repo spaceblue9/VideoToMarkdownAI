@@ -95,6 +95,10 @@ class Segment:
     start: float
     end: float
     text: str
+    # บั๊ก #43: confidence จาก STT (faster-whisper) — ใช้ gate ฝั่ง Record;
+    # ไม่ serialize ใน sidecar (schema v1 คงที่) และ default None = ข้าม gate
+    avg_logprob: float | None = None
+    no_speech_prob: float | None = None
 
 
 @dataclass

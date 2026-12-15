@@ -11,6 +11,13 @@ Architecture (หลักฐาน spike 2026-12-15 + บั๊ก #31):
    queued connection ไป GUI thread — แพทเทิร์นเดียวกับ QueuePage._RefreshBridge)
 - privacy: เสียงไม่ออกนอกเครื่อง (STT local); ข้อความจะออกนอกเครื่องเฉพาะเมื่อ
    ผู้ใช้เปิด checkbox แปล และผ่าน gate (provider ตั้งไว้ + cloud opt-in ถ้าเป็น cloud)
+
+บั๊ก #43 (2026-12-15): คุณภาพถอดเสียง + ความทนทานการแปล
+- SegmentGate + language lock: ล็อกภาษาทั้งเซสชันจากหน้าต่างแรกที่มีเสียงพูด
+  (เดิม auto-detect ต่อหน้าต่าง 5 วิ → จีน/อังกฤษปนไทย) + confidence/script gate
+  ตัดท่อนเพลง/ไม่ชัด/สคริปต์แปลกปลอม (stats จาก faster-whisper → Segment)
+- translation worker: error transient (TLS/network) retry ท่อนละ 2s/5s —
+  server restart ชั่วคราวไม่ตายทั้งเซสชันอีก; error TLS มีคำชี้แนะ CA bundle
 """
 from __future__ import annotations
 
@@ -83,6 +90,146 @@ class RepeatGuard:
         return True
 
 
+# --- บั๊ก #43: confidence + script gate + language lock (หน้า Record) ---------
+# อาการที่แก้ (screenshot 2026-12-15): บรรยาย/พูดไทยแต่ STT output จีน/ญี่ปุ่น/
+# เกาหลีปนสลับกับไทย + ท่อนอังกฤษที่ไม่เกี่ยวกับเนื้อหา — ต้นเหตุ: stt_language=''
+# (auto) ทำให้ Whisper detect ภาษาแยกต่อหน้าต่าง 5 วิ + ท่อนเพลง/ไม่ชัดถูกแสดงไว้
+
+#: ช่วง unicode ของสคริปต์หลัก — ใช้ตรวจ "ภาษาแปลกปลอม" เทียบภาษาที่ล็อกไว้
+_SCRIPT_RANGES: tuple[tuple[str, tuple[tuple[int, int], ...]], ...] = (
+    ("thai", ((0x0E00, 0x0E7F),)),
+    ("latin", ((0x0041, 0x005A), (0x0061, 0x007A), (0x00C0, 0x024F))),
+    ("han", ((0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF))),
+    ("kana", ((0x3040, 0x309F), (0x30A0, 0x30FF), (0xFF66, 0xFF9D))),
+    ("hangul", ((0x1100, 0x11FF), (0x3130, 0x318F), (0xAC00, 0xD7AF))),
+    ("cyrillic", ((0x0400, 0x04FF),)),
+    ("arabic", ((0x0600, 0x06FF),)),
+)
+
+#: สคริปต์ที่คาดหวังต่อภาษา — ภาษาไทยมักปนคำอังกฤษ/ตัวเลขได้ จึงรวม latin ด้วย
+_LANG_SCRIPTS: dict[str, set[str]] = {
+    "th": {"thai", "latin"},
+    "en": {"latin"},
+    "ja": {"han", "kana", "latin"},
+    "zh": {"han", "latin"},
+    "ko": {"hangul", "latin"},
+    "ru": {"cyrillic", "latin"},
+}
+
+
+def script_of(ch: str) -> str | None:
+    """ชื่อสคริปต์ของอักษรตัวเดียว (pure) — ไม่รู้จักคืน None."""
+    o = ord(ch)
+    for name, ranges in _SCRIPT_RANGES:
+        for lo, hi in ranges:
+            if lo <= o <= hi:
+                return name
+    return None
+
+
+def foreign_ratio(text: str, expected: set[str]) -> float:
+    """สัดส่วนอักษร (alpha) ที่อยู่นอกสคริปต์ที่คาดหวัง 0..1 (pure).
+
+    อักษรที่ตรวจสคริปต์ไม่ได้ (เช่น Greek) ไม่นับเข้าทั้งสองข้าง — กันตัดผิด;
+    ข้อความที่ไม่มีอักษรเลยคืน 0.0 (ไม่ถูก gate จากสคริปต์)
+    """
+    total = foreign = 0
+    for ch in text:
+        if not ch.isalpha():
+            continue
+        s = script_of(ch)
+        if s is None:
+            continue
+        total += 1
+        if s not in expected:
+            foreign += 1
+    return foreign / total if total else 0.0
+
+
+class SegmentGate:
+    """บั๊ก #43: gate คุณภาพข้อความเป็นท่อน + ล็อกภาษาทั้งเซสชัน (pure + stateful).
+
+    - **language lock**: โหมด auto — ล็อกภาษาจากหน้าต่างแรกที่ผ่าน confidence
+      (มี segment ที่ไม่ใช่เงียบ/เพลง) แล้วส่งไปบังคับ engine หน้าต่อๆ ไป
+      → Whisper ไม่ detect ภาษาแยกต่อหน้าต่างอีก (จีน/อังกฤษปนไทยหมดไป)
+    - **confidence gate**: ตัด segment ที่ no_speech_prob > max_no_speech หรือ
+      avg_logprob < min_logprob (เพลง/เสียงไม่ชัด — hallucination มักอยู่ที่นี่)
+    - **script gate**: ภาษาที่ล็อกแล้ว + ท่อนที่อักษรส่วนใหญ่เป็นสคริปต์แปลก
+      (เช่น จีน/ญี่ปุ่น/เกาหลีสลับมากลางบทไทย) → ตัด
+    - stats เป็น None (engine ปลอม/เทสต์) → ข้าม confidence gate (ไม่ตัด)
+    """
+
+    def __init__(self, language: str = "", *, max_no_speech: float = 0.60,
+                 min_logprob: float = -1.30, foreign_ratio: float = 0.5,
+                 min_alpha: int = 2):
+        self.locked_language = language      # จาก config ถ้าผู้ใช้ระบุไว้
+        self.lock_source = "config" if language else ""  # config | auto | ""
+        self._max_no_speech = max_no_speech
+        self._min_logprob = min_logprob
+        self._foreign_ratio = foreign_ratio
+        self._min_alpha = min_alpha
+        self.dropped_unclear = 0
+        self.dropped_foreign = 0
+
+    @property
+    def expected_scripts(self) -> set[str]:
+        if not self.locked_language:
+            return set()
+        return _LANG_SCRIPTS.get(self.locked_language, {"latin"})
+
+    def is_speech_like(self, avg_logprob: float | None,
+                       no_speech_prob: float | None) -> bool:
+        """True = น่าจะเป็นเสียงพูดจริง (stats ไม่มี = เชื่อว่าใช่ — ไม่ตัด)."""
+        too_silent = no_speech_prob is not None and no_speech_prob > self._max_no_speech
+        too_unconfident = avg_logprob is not None and avg_logprob < self._min_logprob
+        return not (too_silent or too_unconfident)
+
+    def observe_language(self, language: str, segments) -> bool:
+        """ล็อกภาษาจากหน้าต่างแรกที่มี segment speech-like — True = เพิ่งล็อก.
+
+        หน้าต่างเงียบ/เพลง (ไม่ผ่าน confidence เลย) ไม่ล็อก — กัน detect ผิด
+        จากเสียงดนตรีแล้วล็อกภาษาผิดทั้งเซสชัน
+        """
+        if self.locked_language or not language:
+            return False
+        if any(self.is_speech_like(getattr(s, "avg_logprob", None),
+                                   getattr(s, "no_speech_prob", None))
+               for s in segments):
+            self.locked_language = language
+            self.lock_source = "auto"
+            return True
+        return False
+
+    def keep(self, text: str, avg_logprob: float | None = None,
+             no_speech_prob: float | None = None) -> bool:
+        """True = แสดง/ส่งต่อ; False = ตัด (นับสถิติตามเหตุผล)."""
+        if not self.is_speech_like(avg_logprob, no_speech_prob):
+            self.dropped_unclear += 1
+            return False
+        if self.locked_language:
+            known_alpha = sum(1 for ch in text if ch.isalpha() and script_of(ch))
+            if (known_alpha >= self._min_alpha
+                    and foreign_ratio(text, self.expected_scripts) > self._foreign_ratio):
+                self.dropped_foreign += 1
+                return False
+        return True
+
+
+def gate_info_text(gate: SegmentGate) -> str:
+    """บรรทัดสถานะ gate สำหรับ GUI (pure — test ได้): ภาษาที่ล็อก + จำนวนที่ตัด."""
+    parts: list[str] = []
+    if gate.locked_language:
+        label = "ล็อกตามการตั้งค่า" if gate.lock_source == "config" else "ล็อกทั้งเซสชัน"
+        parts.append(f"ภาษา: {gate.locked_language} ({label})")
+    elif gate.lock_source == "":
+        parts.append("กำลังระบุภาษาจากช่วงเสียงแรก (จะล็อกภาษาทั้งเซสชันเมื่อพบเสียงพูด)")
+    total = gate.dropped_unclear + gate.dropped_foreign
+    if total:
+        parts.append(f"ตัดท่อนที่ไม่ควรแสดง {total} (ไม่ชัด/เพลง {gate.dropped_unclear}, "
+                     f"สคริปต์แปลก {gate.dropped_foreign})")
+    return " · ".join(parts)
+
+
 def build_transcript_markdown(segments: list[tuple[float, float, str]],
                               duration_seconds: float,
                               translations: dict[tuple[float, float], str] | None = None
@@ -121,6 +268,7 @@ class _RecordBridge(QtCore.QObject):
     recorder_done = QtCore.Signal(str, float)   # wav path, duration
     translation = QtCore.Signal(float, float, str)   # Round 4: start, end, translated
     translation_error = QtCore.Signal(str)          # Round 4: fail_once -> หยุดแปล (ไม่ spam)
+    stt_info = QtCore.Signal(str)                   # บั๊ก #43: สถานะ gate/ภาษา (เปลี่ยนเมื่อไหร่ค่อย emit)
 
 
 class RecordPage(QtWidgets.QWidget):
@@ -134,6 +282,7 @@ class RecordPage(QtWidgets.QWidget):
         self._bridge.recorder_done.connect(self._on_done)
         self._bridge.translation.connect(self._on_translation)
         self._bridge.translation_error.connect(self._on_translation_error)
+        self._bridge.stt_info.connect(self._on_stt_info)
 
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -217,6 +366,12 @@ class RecordPage(QtWidgets.QWidget):
         self.status_label.setObjectName("hint")
         cl.addWidget(self.status_label)
         lay.addWidget(card)
+
+        # --- บั๊ก #43: สถานะ gate การถอด (ภาษาที่ล็อก + จำนวนท่อนที่ตัด) ---
+        self.stt_info = QtWidgets.QLabel("")
+        self.stt_info.setObjectName("hint")
+        self.stt_info.setWordWrap(True)
+        lay.addWidget(self.stt_info)
 
         # --- transcript realtime ---
         self.transcript = QtWidgets.QPlainTextEdit()
@@ -316,6 +471,7 @@ class RecordPage(QtWidgets.QWidget):
         self._start_time = time.time()
         self.elapsed.setText("00:00")
         self.status_label.setText("")
+        self.stt_info.setText("")
         self._timer.start()
         if self._translate_enabled:
             self._translate_thread = threading.Thread(target=self._run_translation,
@@ -395,6 +551,9 @@ class RecordPage(QtWidgets.QWidget):
             return
         context = ""  # Round 4.1: initial_prompt ต่อเนื่องข้ามหน้าต่าง STT
         guard = RepeatGuard()  # บั๊ก #42: ตัด hallucination loop (ข้อความซ้ำข้ามหน้าต่าง)
+        # บั๊ก #43: ผู้ใช้ระบุภาษาไว้ (stt_language) = ล็อกตั้งแต่ต้น; "" = auto -> ล็อกเอง
+        gate = SegmentGate(language=(self.cfg.stt_language or "").strip().lower())
+        last_info: str | None = None
         while True:
             try:
                 item = window_queue.get(timeout=0.2)
@@ -411,17 +570,38 @@ class RecordPage(QtWidgets.QWidget):
                                       initial_prompt=context)
             except Exception:
                 continue
+            # บั๊ก #43: language lock — หน้าต่างแรกที่ผ่าน confidence ล็อกภาษาทั้งเซสชัน
+            # (แก้อาการจีน/อังกฤษปนไทย: เดิม Whisper detect ภาษาแยกต่อหน้าต่าง 5 วิ)
+            if gate.observe_language(getattr(t, "language", "") or "", t.segments):
+                opts = getattr(engine, "options", None)
+                if opts is not None and not opts.language:
+                    opts.language = gate.locked_language
             texts: list[str] = []
-            for start, end, text in offset_segments(t.segments, item.offset_seconds):
+            for seg, (start, end, _text) in zip(t.segments,
+                                                offset_segments(t.segments,
+                                                                item.offset_seconds),
+                                                strict=True):
+                if not seg.text.strip():
+                    continue
+                # บั๊ก #43: gate — ตัดท่อนไม่ชัด/เพลง + ท่อนสคริปต์แปลกปลอม
+                if not gate.keep(seg.text, getattr(seg, "avg_logprob", None),
+                                 getattr(seg, "no_speech_prob", None)):
+                    continue
                 # บั๊ก #42: guard.accept() = False -> ข้อความซ้ำ (loop) ไม่แสดง
                 # และไม่เข้า context (ตัด fuel ของ loop) และไม่เข้าคิวแปล
-                if text.strip() and guard.accept(text):
-                    texts.append(text)
-                    self._bridge.segment.emit(start, end, text)
-                    if self._translate_enabled:
-                        self._translate_queue.put((start, end, text))
+                if not guard.accept(seg.text):
+                    continue
+                texts.append(seg.text)
+                self._bridge.segment.emit(start, end, seg.text)
+                if self._translate_enabled:
+                    self._translate_queue.put((start, end, seg.text))
             if texts:
                 context = rolling_context(texts[-2:])
+            # บั๊ก #43: รายงานสถานะ gate ให้ GUI (emit เฉพาะเมื่อเปลี่ยน — ไม่ spam)
+            info = gate_info_text(gate)
+            if info != last_info:
+                last_info = info
+                self._bridge.stt_info.emit(info)
         self._finish_translation_queue()
 
     def _finish_translation_queue(self):
@@ -432,13 +612,24 @@ class RecordPage(QtWidgets.QWidget):
     def _run_translation(self):
         """Round 4 worker: แปลท่อนที่ STT emit ผ่าน provider (asyncio.run ต่อคำเรียก).
 
-        กติกา: provider ล้ม = emit translation_error ครั้งเดียวแล้วหยุดแปล (ไม่มี
-        implicit fallback ข้าม provider — AC-10); การอัด/ถอดเสียงยังทำงานต่อ.
+        กติกา: ไม่มี implicit fallback ข้าม provider (AC-10) — แต่บั๊ก #43:
+        error ชั่วคราว (TLS/network/timeout/5xx — server restart ชั่วคราวเคย
+        ตายทั้งเซสชันจากคำเรียกเดียว) จะ retry ท่อนเดิมก่อน (backoff 2s/5s);
+        จะหยุดแปลทั้งเซสชันเมื่อ: (ก) error ไม่ transient (auth/config/format)
+        ทันที หรือ (ข) transient ติดต่อกันครบ MAX_TRANSIENT_CONSECUTIVE ท่อน
+        การอัด/ถอดเสียงยังทำงานต่อเสมอ.
         """
         import asyncio
 
         from ..providers.manager import create_provider
-        from ..translation.service import TranslationService, resolve_target_lang
+        from ..translation.service import (
+            MAX_TRANSIENT_CONSECUTIVE,
+            TRANSIENT_RETRY_DELAYS,
+            TranslationService,
+            describe_translation_error,
+            is_transient_translation_error,
+            resolve_target_lang,
+        )
 
         try:
             provider = create_provider(self.cfg.provider)
@@ -448,6 +639,7 @@ class RecordPage(QtWidgets.QWidget):
             self._drain_translate_queue()
             return
         failed = False
+        consecutive = 0
         while True:
             item = self._translate_queue.get()
             if item is None:
@@ -455,14 +647,32 @@ class RecordPage(QtWidgets.QWidget):
             if failed:
                 continue  # drain เก็บของค้างโดยไม่เรียก provider ต่อ
             start, end, text = item
-            try:
-                target = resolve_target_lang(text, self._translate_lang_choice)
-                out = asyncio.run(service.translate(text, target))
-                if out:
-                    self._bridge.translation.emit(start, end, out)
-            except Exception as e:
-                failed = True
-                self._bridge.translation_error.emit(str(e))
+            last_err: Exception | None = None
+            attempt = 0
+            while True:
+                try:
+                    target = resolve_target_lang(text, self._translate_lang_choice)
+                    out = asyncio.run(service.translate(text, target))
+                    if out:
+                        self._bridge.translation.emit(start, end, out)
+                    last_err = None
+                    break
+                except Exception as e:
+                    if (is_transient_translation_error(e)
+                            and attempt < len(TRANSIENT_RETRY_DELAYS)):
+                        attempt += 1
+                        last_err = e
+                        time.sleep(TRANSIENT_RETRY_DELAYS[attempt - 1])
+                        continue
+                    last_err = e
+                    break
+            if last_err is not None:
+                consecutive += 1
+                if (not is_transient_translation_error(last_err)
+                        or consecutive >= MAX_TRANSIENT_CONSECUTIVE):
+                    failed = True
+                    self._bridge.translation_error.emit(
+                        describe_translation_error(last_err))
 
     def _drain_translate_queue(self):
         while True:
@@ -488,6 +698,10 @@ class RecordPage(QtWidgets.QWidget):
 
     def _on_translation_error(self, msg: str):
         self.translate_dest.setText(f"การแปลหยุดทำงาน (การอัดยังไปต่อ): {msg}")
+
+    def _on_stt_info(self, text: str):
+        """บั๊ก #43: สถานะ gate — ภาษาที่ล็อก + จำนวนท่อนที่ตัด (อัปเดตเอง)."""
+        self.stt_info.setText(text)
 
     def _on_error(self, msg: str):
         self._finish_ui(f"อัดไม่สำเร็จ: {msg}", error=True)

@@ -22,6 +22,53 @@ LANG_CHOICE_AUTO = "auto"   # ต้นฉบับไทย -> อังกฤ�
 LANG_CHOICE_TH = "th"
 LANG_CHOICE_EN = "en"
 
+# บั๊ก #43: translation ล้มจาก error ชั่วคราวครั้งเดียวไม่ควรตายทั้งเซสชัน
+# (incident 2026-12-15: server TLS restart ชั่วคราว → การแปลทั้งการอัดหยุด)
+#: backoff ต่อท่อน — retry ท่อนเดิมสูงสุด len(TRANSIENT_RETRY_DELAYS)+1 ครั้ง
+TRANSIENT_RETRY_DELAYS: tuple[float, ...] = (2.0, 5.0)
+#: transient fail ติดต่อกันครบเท่านี้จึงหยุดแปลทั้งเซสชัน (emit error ครั้งเดียว)
+MAX_TRANSIENT_CONSECUTIVE = 3
+
+#: marker ที่บ่งชี้ปัญหา certificate/TLS — ใช้ให้คำแนะนำ CA bundle
+_SSL_MARKERS = ("certificate_verify_failed", "ssl:", "certificate")
+
+
+def is_transient_translation_error(exc: BaseException) -> bool:
+    """True = retry ได้ (network/TLS/timeout/429/5xx); False = หยุดทันที.
+
+    AppError ตัดตาม flag `retryable` ของ taxonomy; exception ดิบจาก httpx
+    (TransportError = ConnectError/Timeout ฯลฯ) + ssl.SSLError ถือว่า transient
+    เสมอ — เป็นระดับเครือข่าย ไม่ใช่ความผิดของ config
+    """
+    from ..core.errors import AppError
+
+    if isinstance(exc, AppError):
+        return bool(exc.retryable)
+    try:
+        import httpx
+
+        if isinstance(exc, httpx.TransportError):
+            return True
+    except ImportError:  # pragma: no cover
+        pass
+    import ssl
+
+    return isinstance(exc, ssl.SSLError)
+
+
+def describe_translation_error(exc: BaseException) -> str:
+    """ข้อความเป็นภาษาผู้ใช้ — error TLS/CA จะได้คำแนะนำที่ปฏิบัติได้จริง (#43)."""
+    from ..core.errors import AppError
+
+    msg = str(exc)
+    low = msg.lower()
+    if any(m in low for m in _SSL_MARKERS):
+        return (f"{msg} — ตรวจ CA bundle ของ provider ใน Settings → Provider "
+                "(cert ฝั่ง server อาจต่ออายุ/เปลี่ยน — กด Test Connection หลังแก้)")
+    if isinstance(exc, AppError):
+        return f"{exc.user_message_th} — {msg}" if msg else exc.user_message_th
+    return msg
+
 
 def translation_availability(cfg) -> tuple[bool, str, str]:
     """ตรวจว่าแปลได้ไหม — คืน (ok, reason, destination_label).
