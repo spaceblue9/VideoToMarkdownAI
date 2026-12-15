@@ -445,6 +445,118 @@ def test_engine_carries_confidence_stats_but_schema_stays_v1():
     assert "no_speech_prob" not in d["segments"][0]
 
 
+def test_repeated_unit_pure():
+    """bug #44: ข้อความ = หน่วยเดิมซ้ำ >= 2 ครั้งติดกัน (hallucination แบบเพลง)."""
+    from app.ui.record_page import repeated_unit
+
+    assert repeated_unit("ขอบคุณค่ะ ขอบคุณค่ะ") is True
+    assert repeated_unit("ขอบคุณค่ะ ขอบคุณค่ะ ขอบคุณค่ะ") is True
+    assert repeated_unit("ขอบคุณค่ะ ขอบคุณ") is False          # หน่วยไม่ครบรอบ
+    assert repeated_unit("ขอบคุณค่ะ วันนี้จะมาพูดเรื่องนิสัย") is False
+    assert repeated_unit("สวัสดีครับ") is False                # ซ้ำตัวเอง 1 รอบ (< 2)
+    assert repeated_unit("") is False
+    assert repeated_unit("abcabc") is True                    # latin ก็จับได้
+    assert repeated_unit("ahaha") is False                    # หน่วยสั้นกว่า min_unit 3
+
+
+def test_segment_gate_drops_repetitive():
+    """bug #44 A: exact-unit ซ้ำ + compression_ratio สูง -> ตัด + นับ dropped_repetitive."""
+    from app.ui.record_page import SegmentGate
+
+    g = SegmentGate("th")
+    assert g.keep("ขอบคุณค่ะ ขอบคุณค่ะ", -0.3, 0.1, 1.1) is False
+    assert g.dropped_repetitive == 1
+    # gzip ratio เกิน 2.6 (จูนจาก probe: ของจริงสูงสุด 2.39) -> ตัด
+    assert g.keep("ขอบคุณค่ะ ผมจะพูดเรื่องนี้ให้ฟังครับ", -0.3, 0.1, 3.1) is False
+    assert g.dropped_repetitive == 2
+    # ratio ในช่วงของบรรยายจริง (2.33-2.39 ตาม probe) -> ไม่ถูกตัดเพราะ ratio
+    assert g.keep("จุดที่น่าสนใจมาก ๆ และเป็นหัวใจของกระบวนการนี้เลย", -0.12, 0.34, 2.39) is True
+    # ratio ปกติ + ไม่ใช่ unit ซ้ำ -> เก็บ (stats compression = None ก็ข้าม gate)
+    assert g.keep("นิสัยเป็นผลลัพธ์ของพฤติกรรมที่ซ้ำๆ", -0.3, 0.1, 1.8) is True
+    assert g.keep("ข้อความปกติทดสอบ", -0.3, 0.1, None) is True
+    assert g.dropped_repetitive == 2
+
+
+def test_repeat_guard_080_catches_chained_hallucination():
+    """bug #44 B: chain 'ขอบคุณค่ะ' ข้ามหน้าต่าง — containment rule (ratio ~0.67
+    escape threshold) + threshold 0.80 จับ near-duplicate; ประโยคใหม่ยังผ่าน."""
+    from app.ui.record_page import RepeatGuard
+
+    g = RepeatGuard()
+    assert g.accept("ขอบคุณค่ะ") is True                       # ครั้งแรกแสดง
+    assert g.accept("ขอบคุณค่ะ ขอบคุณค่ะ") is False            # containment: เดิมครบในใหม่
+    assert g.accept("ขอบคุณค่ะ ขอบคุณค่ะ ขอบคุณค่ะ") is False   # chain โตต่อ
+    # ประโยคใหม่/หัวข้อใหม่ยังผ่าน
+    assert g.accept("บทต่อไปเราจะพูดถึงการออกแบบระบบ") is True
+    # phrase เดิมสั้นกว่า _MIN_CONTAIN_LEN (8) — ไม่ trigger containment
+    # (กันตัดประโยคยาวที่บังเอิญมีคำสั้นๆ เดิมเป็น subsequence)
+    g2 = RepeatGuard()
+    assert g2.accept("นิสัย") is True
+    assert g2.accept("นิสัยเป็นผลลัพธ์ของพฤติกรรมที่ซ้ำๆ") is True
+    # exact repeat ยังตัดเหมือนเดิม (covered by ratio)
+    g3 = RepeatGuard()
+    assert g3.accept("ระบบวางแผนงานที่ดีต้องเริ่มจากเป้าหมายที่ชัดเจน") is True
+    assert g3.accept("ระบบวางแผนงานที่ดีต้องเริ่มจากเป้าหมายที่ชัดเจน") is False
+
+
+def test_segment_gate_strict_script_th_en():
+    """bug #44 C: ล็อก th/en แล้วอักษรสคริปต์แปลก 1 ตัวก็ตัด (เดิมต้อง > 50%)."""
+    from app.ui.record_page import SegmentGate
+
+    g_th = SegmentGate("th")
+    assert g_th.keep("пыแบบนั้นแบบนั้น") is False               # ไซริลลิกปน (evidence จริง)  # guard:allow-cjk
+    assert g_th.keep("สวัสดี пы") is False  # guard:allow-cjk
+    assert g_th.keep("ปัจจุบันทำงานrelatedทีม SCB 2024") is True  # ไทย+latin ปกติ
+    assert g_th.dropped_foreign == 2
+
+    g_en = SegmentGate("en")
+    assert g_en.keep("Hello world 这是") is False              # จีนปนภาษาอังกฤษ  # guard:allow-cjk
+    assert g_en.keep("Hello world 2024") is True
+
+    # ยังไม่ล็อกภาษา -> strict gate ไม่ทำงาน (ratio gate เดิมใช้แทน)
+    g_auto = SegmentGate()
+    assert g_auto.keep("สวัสดี пы") is True  # guard:allow-cjk
+
+
+def test_engine_carries_compression_ratio_but_schema_stays_v1():
+    """bug #44: engine ส่ง compression_ratio ต่อให้ Segment + schema v1 คงที่."""
+    from app.transcription.whisper_engine import STTOptions, WhisperEngine
+
+    class FakeInfo:
+        language = "th"
+
+    class FakeSeg:
+        start = 0.0
+        end = 4.0
+        text = "สวัสดี"
+        avg_logprob = -0.42
+        no_speech_prob = 0.03
+        compression_ratio = 1.23
+
+    class FakeModel:
+        def transcribe(self, path, **kw):
+            return iter([FakeSeg()]), FakeInfo()
+
+    eng = WhisperEngine(STTOptions())
+    eng._model = FakeModel()  # ข้าม load()
+    t = eng.transcribe("x.wav", video_id="v", duration_seconds=5.0)
+    s = t.segments[0]
+    assert s.compression_ratio == 1.23
+    d = t.to_dict()
+    assert "compression_ratio" not in d["segments"][0]
+
+
+def test_gate_info_text_counts_repetitive():
+    """bug #44: แถวสถานะ GUI นับจำนวนที่ตัดเพราะความซ้ำ."""
+    from app.ui.record_page import SegmentGate, gate_info_text
+
+    g = SegmentGate("th")
+    g.keep("ขอบคุณค่ะ ขอบคุณค่ะ", -0.3, 0.1, 1.1)   # exact unit  # ซ้ำ
+    g.keep("ข้อความยาวมาก ซ้ำซ้อนแบบ gzip สูง", -0.3, 0.1, 3.5)  # ratio  # ซ้ำ
+    txt = gate_info_text(g)
+    assert "ซ้ำ 2" in txt
+
+
 def test_run_stt_gate_locks_language_and_drops_garbage(qapp, monkeypatch):
     """bug #43 ระดับ flow: หน้าต่าง 1 ไทยพูด -> ล็อก th + ส่งให้ engine;
     หน้าต่าง 2 จีน(logprob ปกติแต่สคริปต์แปลก) + ไม่ชัด -> ตัดทั้งคู่;

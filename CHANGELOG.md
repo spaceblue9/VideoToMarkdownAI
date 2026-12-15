@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #44: Record hallucination ภาษาไทยวนซ้ำ ("ขอบคุณค่ะ" ×2-3 ต่อท่อน) (2026-12-15)
+- ผู้ใช้ manual check #43 พบ (screenshot): #43 ทำงานครบ (ล็อก th, ตัด 15 ท่อน, ไม่มีจีนปน) แต่ท่อนจากเสียงเพลง/BGM ยังเพี้ยนเป็นคำไทยวนซ้ำ + ประโยคเพี้ยน
+- Probe หลักฐาน: เสียงเงียบ digital = 0 segments ทั้ง VAD on/off (ไม่ใช่ปัญหา VAD/เงียบ); ถอด region จริงของวิดีโอ → บรรยายจริง logprob -0.12..-0.16, compression_ratio สูงสุด 2.39 → ของเพี้ยนเกิดจาก Whisper hallucinate บนเสียงดนตรี + chain ข้ามหน้าต่าง escape RepeatGuard เดิม (ratio แบบ containment = 2n/(m+n) ≈ 0.67 < 0.85)
+- แก้ A — **repetition gate**: `repeated_unit()` (pure — ข้อความ normalize = หน่วยเดิมซ้ำ ≥2 รอบแบบ exact-periodic → ตัด; หน่วยสั้นกว่า 3 ตัวอักษรไม่จับกันเสียงหัวเราะ/คำสั้นถูก) + `Segment.compression_ratio` จาก faster-whisper (optional, ไม่ serialize — schema v1 คงที่) + `SegmentGate.keep()` ตัด ratio > 2.6 (จูนจาก probe: ของจริง 2.39, loop หนักมัก > 2.7; upstream FW ใช้ 2.4) นับ `dropped_repetitive` + แสดงในแถวสถานะ
+- แก้ B — **RepeatGuard containment rule**: ข้อความใหม่มี phrase เดิม (normalize ≥6 ตัวอักษร — "ขอบคุณค่ะ" เหลือ 7 หลังตัด Mn) ปรากฏครบทั้งก้อน → ตัด (จับ chain โตขึ้นทีละคำ) + threshold 0.85→0.80 (near-duplicate กว้างขึ้นเล็กน้อย; เทสต์ #42 เดิมผ่านหมด)
+- แก้ C — **strict script สำหรับ th/en**: ล็อก th หรือ en แล้วเจออักษรสคริปต์แปลก **1 ตัว** ก็ตัด (เดิมต้องเกิน 50% — "пыแบบนั้น" escape); ภาษาอื่นยังใช้ ratio gate เดิม; ไทยปนอังกฤษ/ตัวเลขยังเก็บปกติ  <!-- guard:allow-cjk -->
+- AC-10 ไม่แตะ, หน้า Queue ไม่แตะ, หน้าต่าง 5 วิคงเดิม
+- regression 6 (`test_round4_translation.py` รวม 37): repeated_unit, gate drops repetitive (รวม probe value 2.39 ไม่ถูกตัด), containment chain + false-positive guard, strict script th/en, engine carries compression_ratio + schema v1, info text นับซ้ำ → suite **410 passed + 4 skipped** (414 collected)
+
 ### Fixed — บั๊ก #43: Record ถอดข้อความปนภาษา (จีน/อังกฤษ) + การแปลตายทั้งเซสชันจาก TLS ชั่วคราว (2026-12-15)
 - ผู้ใช้ manual check พบ (screenshot): บรรยาย/พูดไทยแต่ output ปนจีน (如 "感叹那是好", "西瓜"), อังกฤษ ("I lost it. Have you yet?") สลับกับไทยเพี้ยน + กล่อง translation ล้ม `[SSL: CERTIFICATE_VERIFY_FAILED]` แล้วหยุดทั้งเซสชัน despite server จริงปกติ (ตรวจซ้ำแล้ว: OpenSSL+CA bundle, httpx+bundle → 200, `create_provider()` จาก config → generate OK)  <!-- guard:allow-cjk -->
 - ต้นเหตุถอดเสียง: `stt_language: ""` (auto) → Whisper **detect ภาษาแยกต่อหน้าต่าง 5 วิ** (หน้าต่างไม่ชัด/มีเพลง → detect ผิดเป็น zh/en) + confidence (`avg_logprob`/`no_speech_prob`) จาก faster-whisper ถูกทิ้ง → ท่อนเพลง/ไม่ชัดถูกแสดง

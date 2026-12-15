@@ -99,6 +99,8 @@ class Segment:
     # ไม่ serialize ใน sidecar (schema v1 คงที่) และ default None = ข้าม gate
     avg_logprob: float | None = None
     no_speech_prob: float | None = None
+    # บั๊ก #44: gzip compression ratio ของข้อความ (ซ้ำ -> compress ง่าย = ค่าสูง)
+    compression_ratio: float | None = None
 
 
 @dataclass

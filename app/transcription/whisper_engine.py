@@ -122,7 +122,9 @@ class WhisperEngine:
                                 # บั๊ก #43: เก็บ confidence ไว้ให้ gate ฝั่ง Record ใช้
                                 # (getattr = ปลอดภัยกับ fake segment ในเทสต์)
                                 avg_logprob=getattr(seg, "avg_logprob", None),
-                                no_speech_prob=getattr(seg, "no_speech_prob", None)))
+                                no_speech_prob=getattr(seg, "no_speech_prob", None),
+                                # บั๊ก #44: compression ratio ไว้ gate ข้อความซ้ำ/loop
+                                compression_ratio=getattr(seg, "compression_ratio", None)))
             now = time.time()
             if progress_callback and now - last_progress > 0.5:
                 frac = min(0.99, float(seg.end) / duration_seconds) if duration_seconds > 0 else 0.0

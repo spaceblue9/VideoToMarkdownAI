@@ -64,7 +64,11 @@ class RepeatGuard:
     pure + stateful ในตัว — test ได้ไม่ต้องมี audio จริง
     """
 
-    def __init__(self, similarity: float = 0.85, history: int = 2):
+    def __init__(self, similarity: float = 0.80, history: int = 2):
+        # บั๊ก #44: 0.85 -> 0.80 — จับ near-duplicate ไทยได้กว้างขึ้นเล็กน้อย;
+        # ส่วน chain ข้ามหน้าต่าง ("ขอบคุณค่ะ" -> "...ขอบคุณค่ะ ขอบคุณค่ะ")
+        # ใช้ containment rule ใน accept() เพราะ ratio ของ SequenceMatcher
+        # แบบ containment = 2n/(m+n) ~ 0.67 ซึ่งต่ำกว่า threshold ใดๆ ที่ไม่ตัดประโยคใหม่
         self._similarity = similarity
         self._history = max(1, history)
         self._recent: list[str] = []
@@ -73,6 +77,14 @@ class RepeatGuard:
     def _normalize(text: str) -> str:
         # เก็บเฉพาะอักษร/ตัวเลข lowercase — ตัดเว้นวรรค/เครื่องหมาย/ตัวพิมพ์
         return "".join(ch for ch in text.lower() if ch.isalnum())
+
+    #: containment rule (bug #44 B): phrase เดิมยาว >= นี้ (หลัง normalize)
+    #: แล้วถูก containment ในข้อความใหม่ = chain hallucination โตขึ้นทีละคำ
+    #: ("ขอบคุณค่ะ" -> "ขอบคุณค่ะ ขอบคุณค่ะ" -> ...) — SequenceMatcher ratio
+    #: แบบ containment = 2n/(m+n) ~ 0.67 จึง escape threshold ใดๆ ที่ไม่ตัดประโยคใหม่
+    #: หมายเหตุ: normalize ตัดสระ/การันต์ (Mn) ทิ้ง -> "ขอบคุณค่ะ" เหลือ 7 ตัว
+    #: จึงตั้ง 6 (คำสั้นๆ อย่าง "นิสัย" เหลือ 3 — ยังปลอดภัยจาก false positive)
+    _MIN_CONTAIN_LEN = 6
 
     def accept(self, text: str) -> bool:
         """True = ข้อความใหม่ (ให้แสดง); False = ซ้ำข้อความล่าสุด (ให้ตัดทิ้ง)."""
@@ -83,6 +95,10 @@ class RepeatGuard:
             return False
         for prev in self._recent:
             if difflib.SequenceMatcher(None, norm, prev).ratio() >= self._similarity:
+                return False
+            # bug #44 B: ข้อความใหม่มีข้อความเดิมครบทั้งก้อน (โตจาก phrase เดิม)
+            if (len(prev) >= self._MIN_CONTAIN_LEN and prev in norm
+                    and norm != prev):
                 return False
         self._recent.append(norm)
         if len(self._recent) > self._history:
@@ -146,6 +162,21 @@ def foreign_ratio(text: str, expected: set[str]) -> float:
     return foreign / total if total else 0.0
 
 
+def repeated_unit(text: str, min_unit: int = 3) -> bool:
+    """True = ข้อความ (หลัง normalize) คือหน่วยเดิมซ้ำ >= 2 ครั้งติดกัน (pure).
+
+    บั๊ก #44: hallucination แบบเพลง/เสียงค้างมักวนคำสั้น (เช่น "ขอบคุณค่ะ"
+    x2-3 ต่อท่อน) — ตรวจแบบ exact-periodic ก่อน ไม่ต้องพึ่ง stats;
+    ข้อความที่ซ้ำแบบมีคำแทรก (gzip compression_ratio) จัดการที่ gate ต่อ
+    """
+    norm = RepeatGuard._normalize(text)
+    n = len(norm)
+    if n < min_unit * 2:
+        return False
+    return any(n % u == 0 and norm == norm[:u] * (n // u)
+               for u in range(min_unit, n // 2 + 1))
+
+
 class SegmentGate:
     """บั๊ก #43: gate คุณภาพข้อความเป็นท่อน + ล็อกภาษาทั้งเซสชัน (pure + stateful).
 
@@ -161,15 +192,20 @@ class SegmentGate:
 
     def __init__(self, language: str = "", *, max_no_speech: float = 0.60,
                  min_logprob: float = -1.30, foreign_ratio: float = 0.5,
-                 min_alpha: int = 2):
+                 min_alpha: int = 2, max_compression: float = 2.6):
         self.locked_language = language      # จาก config ถ้าผู้ใช้ระบุไว้
         self.lock_source = "config" if language else ""  # config | auto | ""
         self._max_no_speech = max_no_speech
         self._min_logprob = min_logprob
         self._foreign_ratio = foreign_ratio
         self._min_alpha = min_alpha
+        # บั๊ก #44:gzip compression ratio เกินค่านี้ = ข้อความวนซ้ำ (hallucination);
+        # จูนจากผลวัดจริง (region probe 2026-12-15): บรรยายไทยจริง compr สูงสุด
+        # 2.39 -> ตั้ง 2.6 (ไม่ตัดของจริง, จับ loop หนักซึ่งมัก > 2.7; upstream FW ใช้ 2.4)
+        self._max_compression = max_compression
         self.dropped_unclear = 0
         self.dropped_foreign = 0
+        self.dropped_repetitive = 0
 
     @property
     def expected_scripts(self) -> set[str]:
@@ -201,17 +237,38 @@ class SegmentGate:
         return False
 
     def keep(self, text: str, avg_logprob: float | None = None,
-             no_speech_prob: float | None = None) -> bool:
-        """True = แสดง/ส่งต่อ; False = ตัด (นับสถิติตามเหตุผล)."""
+             no_speech_prob: float | None = None,
+             compression_ratio: float | None = None) -> bool:
+        """True = แสดง/ส่งต่อ; False = ตัด (นับสถิติตามเหตุผล).
+
+        ลำดับ: confidence -> ความซ้ำ (exact-unit หรือ compression ratio) -> สคริปต์
+        """
         if not self.is_speech_like(avg_logprob, no_speech_prob):
             self.dropped_unclear += 1
             return False
+        # บั๊ก #44 A: ข้อความวนซ้ำ — exact unit ซ้ำ หรือ gzip ratio สูง
+        if repeated_unit(text):
+            self.dropped_repetitive += 1
+            return False
+        if (compression_ratio is not None
+                and compression_ratio > self._max_compression):
+            self.dropped_repetitive += 1
+            return False
         if self.locked_language:
-            known_alpha = sum(1 for ch in text if ch.isalpha() and script_of(ch))
-            if (known_alpha >= self._min_alpha
-                    and foreign_ratio(text, self.expected_scripts) > self._foreign_ratio):
-                self.dropped_foreign += 1
-                return False
+            if self.locked_language in ("th", "en"):
+                # บั๊ก #44 C: strict — ภาษาไทย/อังกฤษไม่ควรมีอักษรสคริปต์อื่นเลย
+                # แม้เพียงตัวเดียว (จับปนไซริลลิก 1-2 ตัวที่ escape ratio gate เดิม)
+                if any(s not in self.expected_scripts
+                       for ch in text if ch.isalpha()
+                       for s in (script_of(ch),) if s is not None):
+                    self.dropped_foreign += 1
+                    return False
+            else:
+                known_alpha = sum(1 for ch in text if ch.isalpha() and script_of(ch))
+                if (known_alpha >= self._min_alpha
+                        and foreign_ratio(text, self.expected_scripts) > self._foreign_ratio):
+                    self.dropped_foreign += 1
+                    return False
         return True
 
 
@@ -223,10 +280,11 @@ def gate_info_text(gate: SegmentGate) -> str:
         parts.append(f"ภาษา: {gate.locked_language} ({label})")
     elif gate.lock_source == "":
         parts.append("กำลังระบุภาษาจากช่วงเสียงแรก (จะล็อกภาษาทั้งเซสชันเมื่อพบเสียงพูด)")
-    total = gate.dropped_unclear + gate.dropped_foreign
+    total = (gate.dropped_unclear + gate.dropped_foreign
+             + gate.dropped_repetitive)
     if total:
         parts.append(f"ตัดท่อนที่ไม่ควรแสดง {total} (ไม่ชัด/เพลง {gate.dropped_unclear}, "
-                     f"สคริปต์แปลก {gate.dropped_foreign})")
+                     f"ซ้ำ {gate.dropped_repetitive}, สคริปต์แปลก {gate.dropped_foreign})")
     return " · ".join(parts)
 
 
@@ -584,8 +642,10 @@ class RecordPage(QtWidgets.QWidget):
                 if not seg.text.strip():
                     continue
                 # บั๊ก #43: gate — ตัดท่อนไม่ชัด/เพลง + ท่อนสคริปต์แปลกปลอม
+                # บั๊ก #44: + ความซ้ำ (exact unit / compression ratio)
                 if not gate.keep(seg.text, getattr(seg, "avg_logprob", None),
-                                 getattr(seg, "no_speech_prob", None)):
+                                 getattr(seg, "no_speech_prob", None),
+                                 getattr(seg, "compression_ratio", None)):
                     continue
                 # บั๊ก #42: guard.accept() = False -> ข้อความซ้ำ (loop) ไม่แสดง
                 # และไม่เข้า context (ตัด fuel ของ loop) และไม่เข้าคิวแปล
