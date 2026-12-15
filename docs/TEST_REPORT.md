@@ -321,6 +321,18 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 
 **Round 2 ปิดอย่างเป็นทางการ 2026-12-15** — ไปต่อ Round 3 (Record audio + WASAPI loopback spike)
 
+## 5k. หลักฐาน manual check: Round 3 — หน้า Record (2026-12-15)
+
+ผู้ใช้ทดสอบบน exe ที่ติดตั้งจริง (Round 3 build, PID 42656):
+
+| รายการ | ผล | หลักฐาน |
+|---|---|---|
+| Round 3ครั้งแรก: ถอดเสียง YouTube ได้ realtime | **VERIFIED** | screenshot: transcript `[00:00:00 → 00:00:05] Go, go, go...` ฯลฯ + level meter + จับเวลา |
+| บั๊ก #41: เวลายังเดิน + ข้อความยังขึ้นต่อหลังกด Stop | **FOUND → FIXED** | screenshot ผู้ใช้ (Stop @02:16 → เวลาดู 04:23) → fix `0d9056d`: จับเวลาทันที + status "กำลังถอดเสียงส่วนที่เหลือ…" |
+| หลังแก้ #41: Stop แล้วเวลายืน + สถานะ "อัดเสร็จ" + ปุ่มบันทึกพร้อม | **VERIFIED** | screenshot ผู้ใช้: ยืนที่ 00:40 (จุดกด Stop), สถานะ "อัดเสร็จ (00:01:24) — บันทึกไฟล์เสียงหรือ Transcript ได้", transcript ครบ 4 ท่อนพร้อม timestamp |
+
+**Round 3 ปิดอย่างเป็นทางการ 2026-12-15** — ไปต่อ Round 4 (realtime translation + cloud opt-in gate)
+
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน
@@ -370,6 +382,7 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 39. **Test Connection ให้ผล misleading — `health_check` ตอบ True ให้ HTML catch-all ของ SPA** (พบ 2026-12-15 จากผู้ใช้: "Test Connection ไม่ผ่าน" ทั้งที่ CLI พิสูจน์ว่าเชื่อมต่อได้): config ผู้ใช้มี `api_prefix: "openwebui"` (ผิด — server serve API ที่ root; พิสูจน์แล้ว `/api/models` = JSON จริง vs `/openwebui/api/models` = **200 เป็น HTML ของ SPA catch-all**) → `Fetch Models` ล้ม JSONDecodeError, `generate` ล้ม HTTP 405 แต่ `health_check` เดิมตรวจแค่ `status_code == 200` → **false positive** + ข้อความ fail เดิมกว้างเกินไป → แก้: (ก) `OpenWebUIProvider.diagnose() -> (ok, detail)` แยกสาเหตุจริง: timeout/connect/TLS/401-403 (key)/429/5xx/**200 แต่ content-type HTML หรือขึ้นต้น `<` = prefix ผิด** — `health_check()` สร้างบน diagnose; (ข) หน้า Settings + first-run wizard แสดง detail จริง; regression 5 (`test_provider_openwebui.py`) → suite 357 + 4; หมายเหตุการวินิจฉัย: exact path ของแอป (widget จริง + ค่าตาม screenshot) ผ่าน — server เสถียร (health 200 ×3) + keyring key valid → ปัญหาจึงอยู่ที่ค่า prefix ผิด + การวัดผลผิด ไม่ใช่ credentials
 
 40. **pytest เขียนทับ config.json จริงของผู้ใช้ทุกครั้งที่รัน — ต้นเหตุ "config หายทุกทีปรับโปรแกรม"** (พบ 2026-12-15 จากอาการผู้ใช้ 2 ข้อ: config หายหลังอัปเดต + Test Connection fail; หลักฐานสด: รัน full suite แล้วไฟล์ `%LOCALAPPDATA%\VideoToMarkdownAI\config.json` ถูกเขียนทับใน 1 นาทีต่อด้วยค่า `https://x.local`/`m1`/openrouter ตรงกับ `test_profile_survives_save_and_reload`): ต้นเหตุ — fixture isolate LOCALAPPDATA มีแค่ใน `cfg` (ไม่ autouse) → เทสต์ที่กด `btn_save` โดยสร้าง `AppConfig` เองเขียนลง path จริง; ship pipeline รัน pytest ทุก release → config ผู้ใช้ถูก wipe ทุกครั้งอัปเดต (provider กลายเป็น openrouter ฟิลด์ว่าง + profiles กลายเป็นค่าเทสต์) → ผู้ใช้ต้องตั้งใหม่ทุกที; ยิ่งกว่านั้นค่า prefix ที่ผู้ใช้พิมพ์ใหม่ ("openwebui") กลายเป็นต้นเหตุบั๊ก #39 ต่อ → แก้: (ก) **autouse fixture `_isolate_appdata`** ใน `tests/conftest.py` redirect LOCALAPPDATA ไป tmp ทุกเทสต์; (ข) regression ล็อกพฤติกรรม `test_settings_save_never_touches_real_user_config` (capture path จริงตอน import → กด save → mtime/size ต้องไม่เปลี่ยน); หลักฐาน: hash ไฟล์จริงเหมือนเดิมทุก byte ก่อน–หลัง suite + กู้คืน config ผู้ใช้ด้วยค่าจริง (openwebui/172.29.84.14/model เดิม) พร้อมแก้ `api_prefix → ""` + verify `diagnose()=True` + `list_models()` เห็น 3 models จริง; บทเรียน: fixture ที่ "กัน side effect ต่อโลกจริง" ต้อง autouse ทุกเทสต์ — ไม่พออ้างว่าเทสต์ที่เสี่ยงจะจำใช้เอง
+41. **กด Stop หน้า Record แล้วเวลายังเดิน + ข้อความยังขึ้นต่อ** (พบ 2026-12-15 จาก manual check ผู้ใช้ — screenshot: Stop @02:16 → เวลาดู 04:23): การอัดหยุดจริงที่กด Stop แต่ UI รอ STT thread ถอด backlog ใน queue จนหมดก่อนค่อย update สถานะ (ถอดหน้าต่าง ~5 วิ ใช้เวลาจริงหลายวิบน CPU → อัดนาน = backlog ยาว) → ดูเหมือนยังไม่หยุด; แก้ (`record_page.py`): `stop_recording()` หยุด timer + จับ elapsed ณ จุดกด + status_label ใหม่ "กำลังถอดเสียงส่วนที่เหลือ…" (backlog ยังเติมจนครบ ไม่หาย); regression `test_bug41_stop_freezes_timer_and_shows_status` (timer ต้องไม่ active + elapsed = 01:05 @65s + status ถูกตั้ง); หลักฐานปิด: screenshot ผู้ใช้หลัง fix — เวลายืน 00:40, สถานะ "อัดเสร็จ (00:01:24)"
 
 ## 7. วิธีรันซ้ำ
 

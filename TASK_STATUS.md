@@ -5,6 +5,7 @@
 
 ## สรุปล่าสุด (2026-12-15)
 
+- **Round 3 — หน้า Record ปิดทางการ** (TEST_REPORT §5k): ผู้ใช้ manual check ผ่าน — screenshot หลัง fix #41: เวลายืนที่จุด Stop (00:40), สถานะ "อัดเสร็จ (00:01:24)", transcript พร้อม timestamp, ปุ่มบันทึกพร้อม → ไปต่อ **Round 4: realtime translation + cloud opt-in gate**
 - **บั๊ก #41 (Record) — กด Stop แล้วเวลายังเดิน**: ผู้ใช้ manual check พบ (screenshot: Stop ที่ 02:16 → เวลาดู 04:23 + ข้อความยังขึ้นต่อ) — สาเหตุ: UI รอ STT drain backlog; แก้: จับเวลา+หยุด timer ทันทีที่กด Stop + status label "กำลังถอดเสียงส่วนที่เหลือ…"; regression 1 → suite **373 passed + 4 skipped** (377 collected)
 - **Round 3 — หน้า Record (อัดลำโพง + realtime transcription) ครบในโค้ด + tests**: เมนูใหม่ "Record"; `app/audio/capture.py` (loopback DI backend — spike finding: เงียบ = ไม่สร้าง frame → available-check + silence padding; tail-before-sentinel fix); `app/ui/record_page.py` (capture+STT threads ผ่าน QObject bridge แพทเทิร์น #31, gating, level meter, บันทึก .wav/.md); `pyaudiowpatch` เข้า pyproject + build (hidden-import/collect-binaries) + selftest; regression 9 (`test_round3_record.py`) → suite **372 passed + 4 skipped** (376 collected), ruff clean, guard 0; ship กำลังทำ — รอผู้ใช้ manual check
 - **Round 2 (เลือกโมเดล STT) ปิดทางการ 2026-12-15** — ผู้ใช้: "ทดลองใช้ ใช้โมเดล medium ได้แล้วครับ" (+ ติดตั้งโมเดล medium 1457.1 MB ให้แล้ว load-verify) → TEST_REPORT §5j
