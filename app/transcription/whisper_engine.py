@@ -91,15 +91,22 @@ class WhisperEngine:
         duration_seconds: float,
         progress_callback=None,
         cancel_check=None,
+        initial_prompt: str = "",
     ) -> Transcript:
         model = self.load()
         opts = self.options
+        kwargs: dict = {}
+        if initial_prompt:
+            # Round 4.1: context สลับจากหน้าต่างก่อนหน้า (Record realtime) —
+            # ช่วยประโยคถูกตัดกลางขอบหน้าต่าง + ลดภาษาสลับตอน auto-detect
+            kwargs["initial_prompt"] = initial_prompt[:400]
         try:
             segments_iter, info = model.transcribe(
                 str(audio_path),
                 language=opts.language or None,
                 vad_filter=opts.vad,
                 beam_size=opts.beam_size,
+                **kwargs,
             )
         except Exception as e:
             raise TranscriptionFailed(str(e)) from e

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Added — Round 4.1: STT context ต่อเนื่องข้ามหน้าต่าง (คุณภาพการถอดบนหน้า Record) (2026-12-15)
+- ผู้ใช้ manual check Round 4 พบ: ถอดเพลง/พูดแล้วท่อนถูกตัดกลางประโยคข้ามหน้าต่าง 5 วิ + ภาษาอาจสลับตอน auto-detect ต่อหน้าต่าง
+- แก้: `WhisperEngine.transcribe(..., initial_prompt=)` (backward-compat, bound 400 chars) + `rolling_context()` ใน record_page — หน้าต่างถัดไปรับ 2 ท่อนล่าสุดเป็น context → ประโยคต่อเนื่อง + ภาษานิ่ง; pipeline วิดีโอเดิมไม่ส่ง prompt = พฤติกรรมเดิมทุกประการ
+- regression 2 → suite **386 passed + 4 skipped** (390 collected); หมายเหตุ: การถอด "เพลง" ยังแม่นน้อยกว่าพูด/บรรยาย เพราะ Whisper เทรนบนเสียงพูดเป็นหลัก (known limitation)
+
 ### Added — Round 4 (Meetily-inspired): Realtime translation บนหน้า Record (2026-12-15)
 - Checkbox **"แปล realtime"** + combo ภาษาเป้าหมาย (อัตโนมัติ/อังกฤษ/ไทย) — ข้อความที่ STT ถอดได้จะถูกส่งไปแปลที่ provider ที่ผู้ใช้ตั้งไว้ (ส่งเฉพาะข้อความ ไม่ใช่ไฟล์เสียง) แสดงเป็นบรรทัดย่อย "⟶ …" ใต้ท่อนต้นฉบับ
 - **Privacy gate บังคับ 2 ชั้น** (แพทเทิร์นบั๊ก #17): `translation_availability()` ตรวจก่อนใช้ — mock/ไม่ได้ตั้ง provider = ปิด + คำแนะนำ, openrouter ต้อง `cloud_opt_in` ชัดเจน, `validate_for_use()` ต้องผ่าน; badge แสดงปลายทาง (`provider @ base_url`) ก่อนกด Record เสมอ; gate ไม่ผ่าน + ผู้ใช้ติ๊กเปิด → ปลดติ๊กอัตโนมัติ (ไม่แปลเงียบๆ); provider ล้มระหว่างทาง = หยุดแปล + แสดงข้อความ (การอัด/ถอดเสียงยังไปต่อ — ไม่มี implicit fallback, AC-10)

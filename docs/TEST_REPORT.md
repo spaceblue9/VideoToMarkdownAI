@@ -15,11 +15,11 @@
 | Player | VLC ติดตั้ง (`C:\Program Files\VideoLAN\VLC\vlc.exe`); **mpv 0.42.0 ติดตั้งแล้ว** (`C:\Program Files\MPV Player\mpv.exe` — winget `shinchiro.mpv`) |
 | เครือข่าย | Python TLS ไป pypi/github ถูกบล็อก (WinError 10054); **มี live API test แล้ว**: Open WebUI ที่ `https://172.29.84.14` (CA: "Open WebUI Local CA" → `certs/openwebui_local_ca.pem`) |
 
-## 2. ผลรันล่าสุด (2026-12-15, ครั้งที่ยี่สิบ — Round 4: realtime translation; ก่อนหน้า = ครั้งที่สิบเก้า บั๊ก #41)
+## 2. ผลรันล่าสุด (2026-12-15, ครั้งที่ที่ยี่สิบเอ็ด — Round 4.1 STT context; ก่อนหน้า = ครั้งที่ที่ยี่สิบ Round 4)
 
 ```
 > python -m pytest        (เครื่องนี้ — videomd:// ลงทะเบียนจริงอยู่)
-384 passed, 4 skipped
+386 passed, 4 skipped
 
 > python -m ruff check app scripts tests entry_videomd.py
 All checks passed!
@@ -28,7 +28,7 @@ All checks passed!
 suspect chars: 0
 ```
 
-(ก่อนหน้า: 2026-12-15 ครั้งที่สิบเก้า = 373 + 4 หลังบั๊ก #41)
+(ก่อนหน้า: 2026-12-15 ครั้งที่ที่ยี่สิบ = 384 + 4 หลัง Round 4 realtime translation)
 
 (ก่อนหน้า: 2026-12-15 ครั้งที่สิบสี่ = 350 + 4 หลัง Round 1 (Meetily) A1–A4 — Transcript tab/Copy/Export/Re-run/DnD/font scale; ตรวจ layout ด้วย offscreen screenshot 5 รูปก่อน ship)
 
@@ -48,14 +48,14 @@ suspect chars: 0
 
 Skip 4 รายการ: `test_find_player_none_available` (เครื่องนี้มี VLC ติดตั้งจริง) + 3 `test_protocol_registration` (skip โดย design เมื่อ `videomd://` ถูก register อยู่ — "refusing to disturb"; ยืนยัน Suite เขียวเต็มเมื่อ unregister ครั้งล่าสุด 2026-12-11)
 
-## 3. จำนวน tests แยกไฟล์ (388 collected = 384 passed + 4 skipped)
+## 3. จำนวน tests แยกไฟล์ (390 collected = 386 passed + 4 skipped)
 
 | ไฟล์ | จำนวน | ครอบคลุม |
 |---|---|---|
 | tests/unit/test_round1_meetily_ui.py | 15 | **Round 1 (อ้างอิง Meetily, 2026-12-15)**: A4 font scale (apply+save+pre-select ใกล้ค่าสุด, re-layout แล้วชื่อ widget provider เดิมครบ, **บั๊ก #38: QSS ต้องมี font-size ตามสเกล + bound 9/22pt**), A1 transcript tab (โหลด segments, ข้าม text ว่าง, timestamp, คลิก → `videomd://open?id=...&t=...`), A1 sidecar หาย → hint, A2 คัดลอกเข้า clipboard, A2 Export .txt/.html (.md ต้นฉบับไม่ถูกแตะ), A2 Re-run (reset state+overwrite set, ปิดระหว่าง running, spawn worker แชร์ set เดียวกัน, dialog No → ไม่แตะงาน), A3 drop ไฟล์+โฟลเดอร์สแกนย่อย (กรอง .txt), A3 drop ไม่มีไฟล์รองรับ → แจ้ง |
 | tests/unit/test_round2_stt_selection.py | 6 | **Round 2 (เลือกโมเดล STT, 2026-12-15)**: `available_stt_models()` สแกน `tools/models/faster-whisper-*` (ข้ามไฟล์/dir ที่ไม่ใช่โมเดล, ไม่มี dir → []), Settings combo เติมจากของที่มีจริง+pre-select ตาม cfg, เลือกแล้ว persist บนดิสก์ (`AppConfig.load`), ค่าที่ config เลือกแต่ไม่พบในเครื่องยังอยู่พร้อมคำอธิบาย, wizard เติมโมเดลที่พบจาก STT_CHOICES (ไม่ซ้ำ) |
 | tests/unit/test_round3_record.py | 10 | **Round 3 (Record, 2026-12-15)**: rms_level (sig/เงียบ), `list_loopback_devices` กรอง isLoopbackDevice+channels>0, Recorder เขียน wav จริง + ส่ง AudioWindow ตามหน้าต่าง + **silence padding ไม่บล็อกเมื่อ 'เงียบ' (spike finding)**, ท่อนท้าย < 0.5s ข้าม / >= 0.5s ส่ง (sentinel ต้องอยู่ท้ายสุด — fix ระหว่างทาง), offset_segments เลื่อนเวลา, transcript markdown, gating ปุ่ม RecordPage (fake backend — ไม่ต้องมีอุปกรณ์เสียง), **บั๊ก #41: กด Stop → timer หยุดทันที + elapsed จับเวลา ณ จุดหยุด + status "กำลังถอดเสียงส่วนที่เหลือ"** |
-| tests/unit/test_round4_translation.py | 11 | **Round 4 (realtime translation, 2026-12-15)**: gate — mock/ไม่ได้ตั้ง provider ปิด + แนะนำ Settings, openrouter ต้อง cloud_opt_in (2 ชั้น แบบ #17) + ผ่านเมื่อ opt-in + label ปลายทาง, HTTP ไม่มี allow_insecure_http = ปิด; `resolve_target_lang` auto heuristic ไทย↔อังกฤษ + explicit ชนะ; service ตัด quote ครอบ + bound 2000 + ข้อความว่างไม่เรียก provider; markdown มี "แปล:" เฉพาะท่อนที่มี + retro-compat; UI — gate ไม่ผ่านจะปลดติ๊กอัตโนมัติ + badge ปลายทาง + snapshot สถานะแปลตอน start |
+| tests/unit/test_round4_translation.py | 13 | **Round 4 (realtime translation, 2026-12-15)**: gate — mock/ไม่ได้ตั้ง provider ปิด + แนะนำ Settings, openrouter ต้อง cloud_opt_in (2 ชั้น แบบ #17) + ผ่านเมื่อ opt-in + label ปลายทาง, HTTP ไม่มี allow_insecure_http = ปิด; `resolve_target_lang` auto heuristic ไทย↔อังกฤษ + explicit ชนะ; service ตัด quote ครอบ + bound 2000 + ข้อความว่างไม่เรียก provider; markdown มี "แปล:" เฉพาะท่อนที่มี + retro-compat; UI — gate ไม่ผ่านจะปลดติ๊กอัตโนมัติ + badge ปลายทาง + snapshot สถานะแปลตอน start; **Round 4.1: `rolling_context` ต่อ+ตัดท่อนท้าย, `transcribe(initial_prompt=)` ส่งต่อ model + bound 400 + ไม่ส่ง=ไม่เพิ่ม key** |
 | tests/integration/test_pipeline_sidecar.py | 1 | **A1**: pipeline เขียน `<stem>.transcript.json` ข้าง .md เสมอ (artifact temp ถูกลบ) — `Transcript.from_dict` round-trip + artifact kind `transcript_sidecar` |
 | tests/unit/test_markdown_preview_tools.py | 26 | **เครื่องมือ Markdown (2026-12-14)**: renderer `md_to_html()` (heading/bold/code/highlight/fence/mermaid label/details allowlist/script escape/videomd ทั้ง `&`+`&amp;`), allowlist สคีมี RFC (javascript:/file:/data-text ปฏิเสธ — colon เดียว), ภาพ relative → file URL, toolbar 7+4 ปุ่ม, **pane align (เครื่องมือข้างเฟรมถูกข้าง)**, snippet ห่อ/placeholder, ซูมฟอนต์, ค้นหา N/ทั้งหมด, save confirm AC-18, b64 bound 10MB |
 | tests/unit/test_job_provider_display.py | 2 | **บั๊ก #33 (2026-12-14)**: ImportPage สร้าง job พร้อม provider/model จาก cfg + คอลัมน์ 5 แสดง "ไม่ระบุ" เมื่อ NULL (ไม่ใช่ "/") |

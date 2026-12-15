@@ -32,6 +32,16 @@ from ..translation.service import (
 )
 
 
+def rolling_context(texts: list[str], max_chars: int = 200) -> str:
+    """Round 4.1: context จากท่อนที่ถอดแล้วล่าสุด (pure — test ได้ง่าย).
+
+    ใช้เป็น initial_prompt ของหน้าต่างถัดไป — ต่อบทความข้ามหน้าต่าง กันประโยค
+    ถูกตัดกลางขอบ + ภาษาไม่สลับตอน auto-detect ต่อหน้าต่าง
+    """
+    joined = " ".join(t.strip() for t in texts if t and t.strip())
+    return joined[-max_chars:] if joined else ""
+
+
 def build_transcript_markdown(segments: list[tuple[float, float, str]],
                               duration_seconds: float,
                               translations: dict[tuple[float, float], str] | None = None
@@ -342,6 +352,7 @@ class RecordPage(QtWidgets.QWidget):
         except Exception:
             self._finish_translation_queue()
             return
+        context = ""  # Round 4.1: initial_prompt ต่อเนื่องข้ามหน้าต่าง STT
         while True:
             try:
                 item = window_queue.get(timeout=0.2)
@@ -352,15 +363,21 @@ class RecordPage(QtWidgets.QWidget):
             if item is None:
                 break
             try:
+                # Round 4.1: สลับ context หน้าต่างก่อนเป็น initial_prompt
                 t = engine.transcribe(item.wav_path, video_id="record-live",
-                                      duration_seconds=WINDOW_SECONDS)
+                                      duration_seconds=WINDOW_SECONDS,
+                                      initial_prompt=context)
             except Exception:
                 continue
+            texts: list[str] = []
             for start, end, text in offset_segments(t.segments, item.offset_seconds):
                 if text.strip():
+                    texts.append(text)
                     self._bridge.segment.emit(start, end, text)
                     if self._translate_enabled:
                         self._translate_queue.put((start, end, text))
+            if texts:
+                context = rolling_context(texts[-2:])
         self._finish_translation_queue()
 
     def _finish_translation_queue(self):

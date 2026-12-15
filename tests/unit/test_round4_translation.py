@@ -185,3 +185,41 @@ def test_record_page_translation_state_snapshot(qapp, monkeypatch):
     assert page._translate_lang_choice == "en"
     assert page._translations == {}
     assert page.translate_check.isEnabled() is False  # ล็อกระหว่างอัด
+
+
+# ---------------------------------------------------------------- Round 4.1: STT context
+def test_rolling_context_joins_and_trims():
+    from app.ui.record_page import rolling_context
+
+    assert rolling_context([]) == ""
+    assert rolling_context(["", "  "]) == ""
+    assert rolling_context(["สวัสดี", "ครับ"]) == "สวัสดี ครับ"
+    long_in = ["a" * 150, "b" * 150]
+    out = rolling_context(long_in, max_chars=200)
+    assert out == ("a" * 150 + " " + "b" * 150)[-200:]  # เก็บส่วนท้ายล่าสุด 200 chars
+
+
+def test_transcribe_passes_initial_prompt_to_model():
+    """Round 4.1: initial_prompt ต้องถูกส่งต่อให้ faster-whisper + bound 400 chars."""
+    from app.transcription.whisper_engine import STTOptions, WhisperEngine
+
+    class FakeInfo:
+        language = "en"
+
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def transcribe(self, path, **kw):
+            self.kwargs = kw
+            return iter([]), FakeInfo()
+
+    fake = FakeModel()
+    eng = WhisperEngine(STTOptions())
+    eng._model = fake  # ข้าม load()
+    eng.transcribe("x.wav", video_id="v", duration_seconds=5.0,
+                   initial_prompt="y" * 500)
+    assert fake.kwargs["initial_prompt"] == "y" * 400  # bound 400
+    # ไม่ส่ง prompt = ไม่มี key (พฤติกรรมเดิมของ pipeline วิดีโอ)
+    eng.transcribe("x.wav", video_id="v", duration_seconds=5.0)
+    assert "initial_prompt" not in fake.kwargs
