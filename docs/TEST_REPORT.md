@@ -290,6 +290,19 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 
 ระหว่างทางพบบั๊ก #22–#28 (บันทึกใน §6) — ทั้งหมดแก้แล้วพร้อม regression tests; findings ที่ไม่ถือเป็นบั๊ก (candidate improvements): ไม่มี dialog เฉพาะ provider-failure (error อยู่ในตาราง), warning "เปิดวิดีโอไม่สำเร็จ (code 3)" เด้งหลัง relink สำเร็จ (misleading), ช่อง key ใน wizard เป็นจุดแสดงจุดแต่ค่าไม่ถูกส่งเข้า log/config
 
+## 5i. หลักฐาน manual check: Round 1 (Meetily) (2026-12-15)
+
+ผู้ใช้ทดสอบบน exe ที่ติดตั้งจริง (PID 5900, build fix #38):
+
+| รายการ | ผล | หลักฐาน |
+|---|---|---|
+| A4 ขนาดฟอนต์ใน Settings (การแสดงผล) | **VERIFIED** | รอบแรก "ไม่เห็นเปลี่ยนเลย" → พบบั๊ก #38 (§6) → แก้ + ship รอบใหม่ → ผู้ใช้ยืนยัน "ได้แล้ว" (ตัวอักษรทั้งแอปเปลี่ยนจริง) |
+| A1 แท็บ Transcript + คลิก → mpv seek | รอ manual check | ผู้ใช้ยังไม่ได้ทดสอบ |
+| A2 คัดลอก / Export / Re-run (AC-18) | รอ manual check | ผู้ใช้ยังไม่ได้ทดสอบ |
+| A3 drag-and-drop Import | รอ manual check | ผู้ใช้ยังไม่ได้ทดสอบ |
+
+หมายเหตุ: งานเก่าที่ไม่มี sidecar `<stem>.transcript.json` ต้องกด "รันซ้ำ (Re-run)" สักครั้งก่อนจึงจะเห็นแท็บ Transcript
+
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน
