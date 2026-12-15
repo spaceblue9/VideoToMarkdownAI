@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #41 (Record): เวลายังเดิน + ข้อความยังขึ้นต่อหลังกด Stop (2026-12-15)
+- สาเหตุ: การอัดจบทันทีที่กด Stop แต่ UI รอ STT thread ถอด backlog ใน queue จนหมดก่อน (ถอด ~5 วิ ใช้เวลาจริงหลายวิ/หน้าต่าง) → ผู้ใช้เห็นเวลาเดินต่อ+ข้อความขึ้นต่อ ดูเหมือนยังไม่หยุด
+- แก้: `stop_recording()` จับเวลา+หยุด timer ทันที และแสดงสถานะ "กำลังถอดเสียงส่วนที่เหลือ…" บน status label ใหม่ในการ์ด; ข้อความ backlog ยังเติมจนครบตามเดิม
+- regression 1 (`test_bug41_stop_freezes_timer_and_shows_status`) → suite **373 passed + 4 skipped** (377 collected)
+
 ### Added — Round 3 (Meetily-inspired): หน้า Record — อัดเสียงจากลำโพง + realtime transcription (2026-12-15)
 - เมนูใหม่ **"Record"** (Import / Record / Queue / Completed / Settings / About): เลือกอุปกรณ์ WASAPI loopback (default output ของผู้ใช้ pre-select) → กด Record → อัดเสียงที่เล่นอยู่ + ถอดเสียงแบบ realtime ช่วงละ ~5 วินาที (โมเดล STT = ตัวที่เลือกใน Settings) + level meter +จับเวลา
 - `app/audio/capture.py`: `list_loopback_devices`/`default_loopback`/`Recorder` (backend DI = ทดสอบไม่ต้องมีอุปกรณ์จริง) — ลูปตาม spike: `get_read_available()` + เติม silence เมื่อเงียบ (แก้บั๊กบล็อกอนันต์), ส่ง `AudioWindow` เข้า queue + sentinel ปิดท้ายหลังท่อนท้าย (fix ระหว่างทาง: เดิม sentinel ก่อน tail → ท่อนท้ายไม่ถูกถอด)

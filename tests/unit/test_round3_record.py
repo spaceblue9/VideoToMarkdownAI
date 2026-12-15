@@ -248,3 +248,29 @@ def test_record_page_gating(qapp, monkeypatch):
     assert page.btn_record.isEnabled() and not page.btn_stop.isEnabled()
     page._set_save_enabled(True)
     assert page.btn_save_wav.isEnabled() and page.btn_save_md.isEnabled()
+
+
+def test_bug41_stop_freezes_timer_and_shows_status(qapp, monkeypatch):
+    """บั๊ก #41: กด Stop แล้วจับเวลาต้องหยุดเดินทันที + สถานะบอกว่ากำลังถอดส่วนที่เหลือ.
+
+    เดิม: UI รอ STT thread ถอด backlog จนหมดก่อนค่อย upate สถานะ →
+    ผู้ใช้เห็นเวลายังเดิน + ข้อความยังขึ้นต่อ ดูเหมือนยังไม่หยุด (evidence: screenshot).
+    """
+    import time
+
+    from app.core.config import AppConfig
+    from app.ui.record_page import RecordPage
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(AppConfig())
+    page._start_time = time.time() - 65  # จำลองอัดมา 65 วินาที
+    page._timer.start()
+    assert page._timer.isActive()
+
+    page.stop_recording()
+
+    assert page._timer.isActive() is False          # เวลายังเดิน = bug
+    assert page.elapsed.text() == "01:05"           # จับเวลา ณ จุดที่กด Stop
+    assert page.btn_stop.isEnabled() is False
+    assert "กำลังถอดเสียงส่วนที่เหลือ" in page.status_label.text()
+    assert page._stop_event.is_set()

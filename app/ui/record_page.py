@@ -114,6 +114,10 @@ class RecordPage(QtWidgets.QWidget):
         row_ctrl.addWidget(self.elapsed)
         row_ctrl.addWidget(self.level_bar, 1)
         cl.addLayout(row_ctrl)
+        # สถานะการถอดเสียงค้าง (bug #41): Stop แล้ว STT ยังถอด backlog ต่อ
+        self.status_label = QtWidgets.QLabel("")
+        self.status_label.setObjectName("hint")
+        cl.addWidget(self.status_label)
         lay.addWidget(card)
 
         # --- transcript realtime ---
@@ -186,6 +190,7 @@ class RecordPage(QtWidgets.QWidget):
         self._set_save_enabled(False)
         self._start_time = time.time()
         self.elapsed.setText("00:00")
+        self.status_label.setText("")
         self._timer.start()
         self._thread = threading.Thread(target=self._run_recorder, args=(dev,),
                                         name="videomd-record", daemon=True)
@@ -194,6 +199,12 @@ class RecordPage(QtWidgets.QWidget):
     def stop_recording(self):
         self._stop_event.set()
         self.btn_stop.setEnabled(False)  # กันกดซ้ำระหว่างรอ worker ปิดตัว
+        # bug #41: การอัดจบทันทีที่กด Stop — จับเวลาเลย ไม่ต้องรอ STT ถอด backlog
+        # (ถ้ารอจนถอดหมด ผู้ใช้จะเห็นเวลายังเดิน + ข้อความยังขึ้นต่อ ดูเหมือนยังไม่หยุด)
+        self._timer.stop()
+        secs = int(time.time() - self._start_time)
+        self.elapsed.setText(f"{secs // 60:02d}:{secs % 60:02d}")
+        self.status_label.setText("กด Stop แล้ว — กำลังถอดเสียงส่วนที่เหลือ (ข้อความจะขึ้นต่อจนครบ)…")
 
     def set_running(self, running: bool):
         """Gating ปุ่ม/combo ตามสถานะ — แยกเป็นเมธอดเพื่อทดสอบได้ไม่ต้องมี thread จริง."""
@@ -285,10 +296,7 @@ class RecordPage(QtWidgets.QWidget):
         self._timer.stop()
         self.set_running(False)
         self._set_save_enabled(not error and self._recorded_wav is not None)
-        self.status_line_hint(status)
-
-    def status_line_hint(self, msg: str):
-        self.transcript.setPlaceholderText(msg)
+        self.status_label.setText(status)
 
     def _set_save_enabled(self, enabled: bool):
         self.btn_save_wav.setEnabled(enabled)
