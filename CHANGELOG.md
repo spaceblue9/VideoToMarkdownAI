@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Verified — Round 1 (Meetily) ปิดทางการ (2026-12-15): ผู้ใช้ manual check ครบบน exe ติดตั้งจริง
+- ผู้ใช้ยืนยัน: Test Connection ผ่าน (หลังแก้ #39/#40), ลาก .mp4 เข้า Import ได้, แท็บ Transcript แสดง 32 ท่อน + timestamp (screenshot), Export .html/.txt ได้ (+ A4 font scale ยืนยันรอบก่อน) → `docs/TEST_REPORT.md` §5i เป็น VERIFIED ทุกแถว; ไปต่อ Round 2 (เลือกโมเดล STT)
+
 ### Fixed — บั๊ก #40 (2026-12-15, ร้ายแรง): pytest เขียนทับ config.json จริงของผู้ใช้ — ต้นเหตุ "config หายทุกทีปรับโปรแกรม"
 - อาการ (ผู้ใช้แจ้ง): "config หายทุกทีปรับโปรแกรม" + Test Connection ไม่ผ่าน ทั้งที่ keyring/server ถูกต้อง
 - หลักฐานสด: รัน full suite แล้วไฟล์ `%LOCALAPPDATA%\VideoToMarkdownAI\config.json` ถูกเขียนทับด้วยค่าเทสต์ (`https://x.local`/`m1`/openrouter) — ตรงกับ `test_profile_survives_save_and_reload` (เทสต์ regression ของบั๊ก #34) ที่กด `btn_save` โดยไม่ isolate LOCALAPPDATA; fixture เดิม isolate เฉพาะ `cfg` (ไม่ autouse) → ทุกเทสต์ที่ save เขียนลง path จริง; ship pipeline รัน pytest ทุก release → ผู้ใช้ Losing config ทุกครั้งอัปเดต

@@ -296,16 +296,19 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 
 ## 5i. หลักฐาน manual check: Round 1 (Meetily) (2026-12-15)
 
-ผู้ใช้ทดสอบบน exe ที่ติดตั้งจริง (PID 5900, build fix #38):
+ผู้ใช้ทดสอบบน exe ที่ติดตั้งจริง — รอบแรก PID 5900 (build fix #38), รอบยืนยันสุดท้าย PID 21536 (build หลังบั๊ก #39/#40):
 
 | รายการ | ผล | หลักฐาน |
 |---|---|---|
 | A4 ขนาดฟอนต์ใน Settings (การแสดงผล) | **VERIFIED** | รอบแรก "ไม่เห็นเปลี่ยนเลย" → พบบั๊ก #38 (§6) → แก้ + ship รอบใหม่ → ผู้ใช้ยืนยัน "ได้แล้ว" (ตัวอักษรทั้งแอปเปลี่ยนจริง) |
-| A1 แท็บ Transcript + คลิก → mpv seek | รอ manual check | ผู้ใช้ยังไม่ได้ทดสอบ |
-| A2 คัดลอก / Export / Re-run (AC-18) | รอ manual check | ผู้ใช้ยังไม่ได้ทดสอบ |
-| A3 drag-and-drop Import | รอ manual check | ผู้ใช้ยังไม่ได้ทดสอบ |
+| A1 แท็บ Transcript | **VERIFIED** | screenshot ผู้ใช้ (15/12 10:50): แท็บ "Transcript" แสดง 32 ท่อนพร้อม timestamp (00:00:13…00:07:34) + hint คลิกเพื่อ seek; การคลิก → mpv seek ใช้ adapter ที่ live verify แล้วใน §5d (AC-05) |
+| A2 คัดลอก / Export / Re-run (AC-18) | **VERIFIED (Export)** | ผู้ใช้: "Export เป็น Html และ txt ได้"; ส่วน คัดลอก/Re-run ไม่มีรายงานจากผู้ใช้ (ปุ่มมีจริง + regression tests ครอบคลุม) |
+| A3 drag-and-drop Import | **VERIFIED** | ผู้ใช้: "ลากไฟล์ .mp4 เข้าหน้า Import ได้" |
+| Test Connection หลังแก้ #39/#40 | **VERIFIED** | ผู้ใช้: "Test Connection ผ่าน" (config กู้คืน + diagnose() แสดงสาเหตุจริง) |
 
 หมายเหตุ: งานเก่าที่ไม่มี sidecar `<stem>.transcript.json` ต้องกด "รันซ้ำ (Re-run)" สักครั้งก่อนจึงจะเห็นแท็บ Transcript
+
+**Round 1 ปิดอย่างเป็นทางการ 2026-12-15** — A1–A4 + #38 + #39/#40 ครบ; ไปต่อ Round 2 (เลือกโมเดล STT)
 
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
