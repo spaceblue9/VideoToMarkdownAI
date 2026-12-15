@@ -1,14 +1,20 @@
 """Round 3: หน้า Record — อัดเสียงจากลำโพง (WASAPI loopback) + realtime transcription.
 
+Round 4: + realtime translation (checkbox + ภาษาเป้าหมาย) — ข้อความที่ STT ถอดได้
+จะถูกส่งไปแปลที่ provider ที่ผู้ใช้ตั้งไว้ (มี privacy gate + badge แสดงปลายทางชัดๆ)
+
 Architecture (หลักฐาน spike 2026-12-15 + บั๊ก #31):
 - capture thread: Recorder.run() อัด wav + ส่ง AudioWindow เข้า queue
 - STT thread: ดึงแต่ละหน้าต่าง -> WhisperEngine -> emit segment (offset + start/end)
+- translation thread (Round 4): กิน segment ที่ STT emit -> provider.generate -> emit คำแปล
 - worker thread ห้ามแตะ widget ตรง: ทุกอย่างผ่าน bridge (QObject + Signal,
    queued connection ไป GUI thread — แพทเทิร์นเดียวกับ QueuePage._RefreshBridge)
-- privacy: เสียงไม่ออกนอกเครื่อง (STT local); ไฟล์ wav ถาวรเมื่อผู้ใช้กด save เท่านั้น
+- privacy: เสียงไม่ออกนอกเครื่อง (STT local); ข้อความจะออกนอกเครื่องเฉพาะเมื่อ
+   ผู้ใช้เปิด checkbox แปล และผ่าน gate (provider ตั้งไว้ + cloud opt-in ถ้าเป็น cloud)
 """
 from __future__ import annotations
 
+import queue
 import tempfile
 import threading
 import time
@@ -18,11 +24,22 @@ from PySide6 import QtCore, QtWidgets
 
 from ..core.config import AppConfig
 from ..core.models import format_timestamp
+from ..translation.service import (
+    LANG_CHOICE_AUTO,
+    LANG_CHOICE_EN,
+    LANG_CHOICE_TH,
+    translation_availability,
+)
 
 
 def build_transcript_markdown(segments: list[tuple[float, float, str]],
-                              duration_seconds: float) -> str:
-    """Transcript เป็น Markdown (timestamp คลิก-อ่านได้) — ใช้ทั้ง export และ preview."""
+                              duration_seconds: float,
+                              translations: dict[tuple[float, float], str] | None = None
+                              ) -> str:
+    """Transcript เป็น Markdown (timestamp คลิก-อ่านได้) — ใช้ทั้ง export และ preview.
+
+    translations (Round 4): map (start, end) -> คำแปล; แสดงเป็นบรรทัดย่อยใต้ท่อนต้นฉบับ.
+    """
     lines = [
         "---",
         "title: Realtime Transcript (Record)",
@@ -33,8 +50,12 @@ def build_transcript_markdown(segments: list[tuple[float, float, str]],
         "# Realtime Transcript",
         "",
     ]
+    translations = translations or {}
     for start, end, text in segments:
         lines.append(f"- **[{format_timestamp(start)} → {format_timestamp(end)}]** {text}")
+        tr = translations.get((start, end))
+        if tr:
+            lines.append(f"  - **แปล:** {tr}")
     if not segments:
         lines.append("_(ไม่พบข้อความเสียงระหว่าง การอัด)_")
     return "\n".join(lines) + "\n"
@@ -47,6 +68,8 @@ class _RecordBridge(QtCore.QObject):
     segment = QtCore.Signal(float, float, str)  # start, end, text
     recorder_error = QtCore.Signal(str)
     recorder_done = QtCore.Signal(str, float)   # wav path, duration
+    translation = QtCore.Signal(float, float, str)   # Round 4: start, end, translated
+    translation_error = QtCore.Signal(str)          # Round 4: fail_once -> หยุดแปล (ไม่ spam)
 
 
 class RecordPage(QtWidgets.QWidget):
@@ -58,6 +81,8 @@ class RecordPage(QtWidgets.QWidget):
         self._bridge.segment.connect(self._on_segment)
         self._bridge.recorder_error.connect(self._on_error)
         self._bridge.recorder_done.connect(self._on_done)
+        self._bridge.translation.connect(self._on_translation)
+        self._bridge.translation_error.connect(self._on_translation_error)
 
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -65,6 +90,12 @@ class RecordPage(QtWidgets.QWidget):
         self._recorded_wav: Path | None = None
         self._recorded_duration = 0.0
         self._segments: list[tuple[float, float, str]] = []
+        # Round 4: translation state — key = (start, end) ของท่อนต้นฉบับ
+        self._translations: dict[tuple[float, float], str] = {}
+        self._translate_queue: queue.Queue[tuple | None] = queue.Queue()
+        self._translate_thread: threading.Thread | None = None
+        self._translate_enabled = False
+        self._translate_lang_choice = LANG_CHOICE_AUTO
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 24)
@@ -114,6 +145,22 @@ class RecordPage(QtWidgets.QWidget):
         row_ctrl.addWidget(self.elapsed)
         row_ctrl.addWidget(self.level_bar, 1)
         cl.addLayout(row_ctrl)
+        # --- Round 4: realtime translation (opt-in ชัดเจน + badge ปลายทาง) ---
+        row_tr = QtWidgets.QHBoxLayout()
+        self.translate_check = QtWidgets.QCheckBox("แปล realtime")
+        self.translate_lang = QtWidgets.QComboBox()
+        self.translate_lang.addItem("อัตโนมัติ (สลับตามภาษาต้นฉบับ)", LANG_CHOICE_AUTO)
+        self.translate_lang.addItem("อังกฤษ", LANG_CHOICE_EN)
+        self.translate_lang.addItem("ไทย", LANG_CHOICE_TH)
+        self.translate_check.toggled.connect(self.refresh_translation_gate)
+        row_tr.addWidget(self.translate_check)
+        row_tr.addWidget(self.translate_lang)
+        row_tr.addStretch(1)
+        cl.addLayout(row_tr)
+        self.translate_dest = QtWidgets.QLabel("")
+        self.translate_dest.setObjectName("hint")
+        self.translate_dest.setWordWrap(True)
+        cl.addWidget(self.translate_dest)
         # สถานะการถอดเสียงค้าง (bug #41): Stop แล้ว STT ยังถอด backlog ต่อ
         self.status_label = QtWidgets.QLabel("")
         self.status_label.setObjectName("hint")
@@ -144,6 +191,7 @@ class RecordPage(QtWidgets.QWidget):
         self._start_time = 0.0
 
         self.refresh_devices()
+        self.refresh_translation_gate()
         self.set_running(False)
         self._set_save_enabled(False)
 
@@ -174,6 +222,26 @@ class RecordPage(QtWidgets.QWidget):
         self.transcript.setPlaceholderText(f"โหลดรายการอุปกรณ์ไม่สำเร็จ: {msg}")
 
     # ------------------------------------------------------------------
+    # Round 4: translation gate (privacy — ผู้ใช้ต้องเห็นปลายทางก่อนเปิดใช้)
+    def refresh_translation_gate(self):
+        """อัปเดต badge ปลายทาง + ล็อก/ปลดล็อก combo; ถ้า gate ไม่ผ่านและผู้ใช้
+        ติ๊กเปิดอยู่ → ปลดติ๊กให้ (ไม่ปล่อยมีการแปลเงียบๆ ที่ผู้ใช้ไม่ตั้งใจ)."""
+        ok, reason, dest = translation_availability(self.cfg)
+        self.translate_lang.setEnabled(ok)
+        if ok:
+            self.translate_dest.setText(
+                f"การแปลจะส่งข้อความ (ไม่ใช่ไฟล์เสียง) ไปที่: {dest} — "
+                "ตรวจสอบว่า trusting provider นี้ก่อนเปิดใช้")
+            if not self.translate_check.isEnabled():
+                self.translate_check.setEnabled(True)
+        else:
+            self.translate_dest.setText(f"การแปลใช้ไม่ได้: {reason}")
+            if self.translate_check.isChecked():
+                self.translate_check.blockSignals(True)
+                self.translate_check.setChecked(False)
+                self.translate_check.blockSignals(False)
+
+    # ------------------------------------------------------------------
     # record control
     def start_recording(self):
         dev = self.device_combo.currentData()
@@ -182,16 +250,26 @@ class RecordPage(QtWidgets.QWidget):
             return
         self.transcript.clear()
         self._segments = []
+        self._translations = {}
         self._recorded_wav = None
         self._recorded_duration = 0.0
         self._stop_event.clear()
         self._stt_stop.clear()
+        # Round 4: snapshot สถานะแปลตอนเริ่ม (คอนโทรลล็อกระหว่างอัด — ค่าไม่เปลี่ยนกลางทาง)
+        self._translate_enabled = self.translate_check.isChecked()
+        self._translate_lang_choice = self.translate_lang.currentData() or LANG_CHOICE_AUTO
+        while not self._translate_queue.empty():
+            self._translate_queue.get_nowait()
         self.set_running(True)
         self._set_save_enabled(False)
         self._start_time = time.time()
         self.elapsed.setText("00:00")
         self.status_label.setText("")
         self._timer.start()
+        if self._translate_enabled:
+            self._translate_thread = threading.Thread(target=self._run_translation,
+                                                      name="videomd-translate", daemon=True)
+            self._translate_thread.start()
         self._thread = threading.Thread(target=self._run_recorder, args=(dev,),
                                         name="videomd-record", daemon=True)
         self._thread.start()
@@ -212,6 +290,14 @@ class RecordPage(QtWidgets.QWidget):
         self.btn_stop.setEnabled(running)
         self.device_combo.setEnabled(not running)
         self.btn_refresh.setEnabled(not running)
+        # Round 4: คอนโทรลล็อกระหว่างอัด (ค่า snapshot ไปแล้วตอน start);
+        # ปลดล็อกตาม gate จริงของ provider (ไม่ enabled ซ้อนเมื่อ gate ไม่ผ่าน)
+        if running:
+            self.translate_check.setEnabled(False)
+            self.translate_lang.setEnabled(False)
+        else:
+            self.translate_check.setEnabled(True)
+            self.refresh_translation_gate()
 
     def _tick_elapsed(self):
         secs = int(time.time() - self._start_time)
@@ -254,16 +340,17 @@ class RecordPage(QtWidgets.QWidget):
                 vad=self.cfg.stt_vad,
             ))
         except Exception:
+            self._finish_translation_queue()
             return
         while True:
             try:
                 item = window_queue.get(timeout=0.2)
             except Exception:  # queue.Empty
                 if self._stt_stop.is_set() and window_queue.empty():
-                    return
+                    break
                 continue
             if item is None:
-                return
+                break
             try:
                 t = engine.transcribe(item.wav_path, video_id="record-live",
                                       duration_seconds=WINDOW_SECONDS)
@@ -272,6 +359,56 @@ class RecordPage(QtWidgets.QWidget):
             for start, end, text in offset_segments(t.segments, item.offset_seconds):
                 if text.strip():
                     self._bridge.segment.emit(start, end, text)
+                    if self._translate_enabled:
+                        self._translate_queue.put((start, end, text))
+        self._finish_translation_queue()
+
+    def _finish_translation_queue(self):
+        """ส่ง sentinel ให้ translation thread — ต้องถูกเรียกทุก exit path ของ STT."""
+        if self._translate_enabled:
+            self._translate_queue.put(None)
+
+    def _run_translation(self):
+        """Round 4 worker: แปลท่อนที่ STT emit ผ่าน provider (asyncio.run ต่อคำเรียก).
+
+        กติกา: provider ล้ม = emit translation_error ครั้งเดียวแล้วหยุดแปล (ไม่มี
+        implicit fallback ข้าม provider — AC-10); การอัด/ถอดเสียงยังทำงานต่อ.
+        """
+        import asyncio
+
+        from ..providers.manager import create_provider
+        from ..translation.service import TranslationService, resolve_target_lang
+
+        try:
+            provider = create_provider(self.cfg.provider)
+            service = TranslationService(provider)
+        except Exception as e:
+            self._bridge.translation_error.emit(f"สร้าง provider ไม่ได้: {e}")
+            self._drain_translate_queue()
+            return
+        failed = False
+        while True:
+            item = self._translate_queue.get()
+            if item is None:
+                break
+            if failed:
+                continue  # drain เก็บของค้างโดยไม่เรียก provider ต่อ
+            start, end, text = item
+            try:
+                target = resolve_target_lang(text, self._translate_lang_choice)
+                out = asyncio.run(service.translate(text, target))
+                if out:
+                    self._bridge.translation.emit(start, end, out)
+            except Exception as e:
+                failed = True
+                self._bridge.translation_error.emit(str(e))
+
+    def _drain_translate_queue(self):
+        while True:
+            try:
+                self._translate_queue.get_nowait()
+            except Exception:
+                return
 
     # ------------------------------------------------------------------
     # bridge slots (GUI thread)
@@ -282,6 +419,14 @@ class RecordPage(QtWidgets.QWidget):
         self._segments.append((start, end, text))
         self.transcript.appendPlainText(
             f"[{format_timestamp(start)} → {format_timestamp(end)}] {text}")
+
+    def _on_translation(self, start: float, end: float, text: str):
+        """Round 4: คำแปลแสดงเป็นบรรทัดย่อยใต้ท่อนต้นฉบับ (indented)."""
+        self._translations[(start, end)] = text
+        self.transcript.appendPlainText(f"        ⟶ {text}")
+
+    def _on_translation_error(self, msg: str):
+        self.translate_dest.setText(f"การแปลหยุดทำงาน (การอัดยังไปต่อ): {msg}")
 
     def _on_error(self, msg: str):
         self._finish_ui(f"อัดไม่สำเร็จ: {msg}", error=True)
@@ -325,7 +470,8 @@ class RecordPage(QtWidgets.QWidget):
         if not path:
             return
         try:
-            md = build_transcript_markdown(self._segments, self._recorded_duration)
+            md = build_transcript_markdown(self._segments, self._recorded_duration,
+                                           self._translations)
             Path(path).write_text(md, encoding="utf-8")
             QtWidgets.QMessageBox.information(self, "Record", f"บันทึกแล้ว: {path}")
         except OSError as e:

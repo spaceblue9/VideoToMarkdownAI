@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added — Round 4 (Meetily-inspired): Realtime translation บนหน้า Record (2026-12-15)
+- Checkbox **"แปล realtime"** + combo ภาษาเป้าหมาย (อัตโนมัติ/อังกฤษ/ไทย) — ข้อความที่ STT ถอดได้จะถูกส่งไปแปลที่ provider ที่ผู้ใช้ตั้งไว้ (ส่งเฉพาะข้อความ ไม่ใช่ไฟล์เสียง) แสดงเป็นบรรทัดย่อย "⟶ …" ใต้ท่อนต้นฉบับ
+- **Privacy gate บังคับ 2 ชั้น** (แพทเทิร์นบั๊ก #17): `translation_availability()` ตรวจก่อนใช้ — mock/ไม่ได้ตั้ง provider = ปิด + คำแนะนำ, openrouter ต้อง `cloud_opt_in` ชัดเจน, `validate_for_use()` ต้องผ่าน; badge แสดงปลายทาง (`provider @ base_url`) ก่อนกด Record เสมอ; gate ไม่ผ่าน + ผู้ใช้ติ๊กเปิด → ปลดติ๊กอัตโนมัติ (ไม่แปลเงียบๆ); provider ล้มระหว่างทาง = หยุดแปล + แสดงข้อความ (การอัด/ถอดเสียงยังไปต่อ — ไม่มี implicit fallback, AC-10)
+- `app/translation/service.py`: gate + `resolve_target_lang` (auto = heuristic อักษรไทย vs latin) + `TranslationService` (bound 2000 chars/call, ตัด quote ครอบ, temperature 0.1)
+- Translation worker thread (asyncio.run ต่อคำเรียก) ผ่าน `_RecordBridge.translation/translation_error` (แพทเทิร์น bug #31); export .md มีทั้งต้นฉบับ + "แปล:" (retro-compat: ไม่เปิดใช้ = หน้าตาเดิม)
+- Regression 11 (`test_round4_translation.py`) → suite **384 passed + 4 skipped** (388 collected)
+
 ### Verified — Round 3 (หน้า Record) ปิดทางการ (2026-12-15): ผู้ใช้ manual check ผ่าน (TEST_REPORT §5k)
 - หลักฐาน: screenshot หลัง fix #41 — เวลายืนที่จุดกด Stop (00:40), สถานะ "อัดเสร็จ (00:01:24) — บันทึกไฟล์เสียงหรือ Transcript ได้", transcript 4 ท่อนพร้อม timestamp, ปุ่มบันทึก Activates
 
