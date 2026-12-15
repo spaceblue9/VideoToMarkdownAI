@@ -83,7 +83,8 @@
 
 - **Settings** เรียบเรียงเป็นการ์ด (แบบ Meetily):
   - **การแสดงผล**: เลือกขนาดตัวอักษรทั้งแอป (ปกติ/ใหญ่/ใหญ่ขึ้น/ใหญ่มาก) — **เปลี่ยนทันที ไม่ต้อง restart** และจำค่าไว้ใช้ครั้งถัดไป
-  - **AI Provider**: ตั้ง provider (Open WebUI/Ollama/LM Studio/OpenRouter), URL, model, โฟลเดอร์ output, TLS CA (ถ้าเป็น self-signed), Proxy URL (เครือข่ายองค์กร), ทดสอบการเชื่อมต่อ
+  - **Speech-to-Text (STT)**: เลือกโมเดลถอดเสียงที่ทำงานในเครื่อง — combo แสดงเฉพาะโมเดลที่ติดตั้งจริงในเครื่อง (`tools\models\faster-whisper-*`); ค่าที่เลือก persist ทันทีและมีผลกับงานถัดไป — ถ้าต้องการโมเดลใหม่ (เช่น `medium`) ต้องคัดลอกโฟลเดอร์โมเดลเข้า `...\VideoToMarkdownAI\_internal\tools\models\` ก่อนจึงจะเลือกได้
+  - **AI Provider**: ตั้ง provider (Open WebUI/Ollama/LM Studio/OpenRouter), URL, model, โฟลเดอร์ output, TLS CA (ถ้าเป็น self-signed), Proxy URL (เครือข่ายองค์กร), ทดสอบการเชื่อมต่อ (ถ้าไม่ผ่านจะบอก**สาเหตุจริง**: key/prefix ผิด, TLS, timeout ฯลฯ)
 - **About**: ข้อมูลแอป + ปุ่ม Register/Unregister ลิงก์ `videomd://` (ไม่ต้องใช้ admin — บันทึกระดับผู้ใช้ HKCU)
 
 ## 6. API key (สำคัญ — ความปลอดภัย)

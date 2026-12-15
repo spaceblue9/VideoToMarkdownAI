@@ -11,7 +11,7 @@
 ## 1. ความสามารถหลัก
 
 - นำเข้าวิดีโอ MP4 (ไฟล์เดี่ยว/หลายไฟล์/โฟลเดอร์) พร้อมตรวจ duplicate
-- ถอดเสียง (STT) ด้วย faster-whisper `small` (CPU int8) — เสียง/ไฟล์วิดีโอไม่ออกนอกเครื่อง
+- ถอดเสียง (STT) ด้วย faster-whisper `small` (CPU int8) — เสียง/ไฟล์วิดีโอไม่ออกนอกเครื่อง; ผู้ใช้เลือกโมเดลจากที่ติดตั้งในเครื่องได้ที่ Settings (การ์ด STT) — Round 2
 - สตรีมเสียงเป็นช่วง + VAD (Silero) → transcript แบบ timestamp ต่อ segment
 - สรุปเป็นภาษาไทย: ภาพรวม + บท (chapters) + ศัพท์สำคัญ — validator ปฏิเสธ timestamp/segment id ที่โมเดล "แต่งขึ้นเอง"
 - Export เป็น Markdown (UTF-8, YAML frontmatter, **atomic write** — ไม่เขียนทับเงียบๆ)

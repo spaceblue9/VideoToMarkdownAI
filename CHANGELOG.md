@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Added — Round 2 (Meetily-inspired): เลือกโมเดล STT ได้ใน Settings + wizard (2026-12-15)
+- ผู้ใช้เลือกโมเดล faster-whisper จากโมเดลที่**ติดตั้งจริงในเครื่อง** (สแกน `tools/models/faster-whisper-*` ผ่าน `available_stt_models()`) แทนการพิมพ์ชื่อเอง
+- Settings: การ์ดใหม่ "Speech-to-Text (STT) — ทำงานในเครื่องเท่านั้น" — combo เติมจากโมเดลที่พบ + ค่าที่ config เลือกอยู่ (ระบุ "ไม่พบในเครื่อง" ถ้าไม่มีจริง) + default small/medium; เลือกแล้ว persist ทันที (`cfg.stt_model` → มีผลกับงาน pipeline ถัดไป)
+- First-run wizard: combo STT เติมโมเดลที่พบในเครื่องเพิ่มจาก STT_CHOICES เดิม (ผู้ใช้เห็นของจริงที่มีตั้งแต่ครั้งแรก)
+- regression 6 (`tests/unit/test_round2_stt_selection.py`: สแกน dir, combo pre-select, persist บนดิสก์, missing-locally annotated, wizard เติมโมเดลที่พบ) → suite **363 passed + 4 skipped**; หลักฐานการแยก config: hash ไฟล์จริงเหมือนเดิมทุก byte ก่อน–หลัง suite
+
 ### Verified — Round 1 (Meetily) ปิดทางการ (2026-12-15): ผู้ใช้ manual check ครบบน exe ติดตั้งจริง
 - ผู้ใช้ยืนยัน: Test Connection ผ่าน (หลังแก้ #39/#40), ลาก .mp4 เข้า Import ได้, แท็บ Transcript แสดง 32 ท่อน + timestamp (screenshot), Export .html/.txt ได้ (+ A4 font scale ยืนยันรอบก่อน) → `docs/TEST_REPORT.md` §5i เป็น VERIFIED ทุกแถว; ไปต่อ Round 2 (เลือกโมเดล STT)
 

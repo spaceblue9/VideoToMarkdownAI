@@ -101,7 +101,13 @@ def build_wizard(parent=None):
             w.setLayout(row)
             form.addRow("โฟลเดอร์ output:", w)
             self.stt_combo = QtWidgets.QComboBox()
-            for value, label in STT_CHOICES:
+            # Round 2: เติมโมเดลที่ตรวจพบในเครื่องเข้าไปด้วย (ผู้ใช้เห็นของจริงที่มี)
+            from ..transcription.whisper_engine import available_stt_models
+
+            known = {value for value, _ in STT_CHOICES}
+            extra = [(name, f"{name} — พบในเครื่อง")
+                     for name in available_stt_models() if name not in known]
+            for value, label in STT_CHOICES + extra:
                 self.stt_combo.addItem(label, value)
             idx = self.stt_combo.findData(cfg.stt_model)
             if idx >= 0:

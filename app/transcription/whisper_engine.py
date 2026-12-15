@@ -38,6 +38,25 @@ def resolve_local_model(model: str) -> str:
     return model
 
 
+def available_stt_models() -> list[str]:
+    """Round 2: รายชื่อโมเดล STT ที่พบในเครื่อง (สแกน tools/models/faster-whisper-*)
+
+    คืนชื่อโมเดล (ตัด prefix `faster-whisper-` ออก) เรียงตามตัวอักษร — ใช้เติม
+    combo ใน Settings/wizard ให้ผู้ใช้เลือกได้เฉพาะที่มีจริง + ระบุว่าตัวที่
+    configuration เลือกไว้แต่ไม่พบในเครื่อง
+    """
+    from ..core.paths import resource_root
+
+    root = resource_root() / "tools" / "models"
+    if not root.is_dir():
+        return []
+    names: list[str] = []
+    for d in sorted(root.iterdir()):
+        if d.is_dir() and d.name.startswith("faster-whisper-"):
+            names.append(d.name[len("faster-whisper-"):])
+    return names
+
+
 class WhisperEngine:
     """Lazy-loads faster-whisper. Not thread-safe: one engine per worker."""
 

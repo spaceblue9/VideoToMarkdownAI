@@ -79,6 +79,39 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         dc_lay.addLayout(frow)
         col_lay.addWidget(display_card)
 
+        # --- Round 2: การ์ดเลือกโมเดล STT (สแกน models ที่ติดตั้งในเครื่อง) ---
+        from ..transcription.whisper_engine import available_stt_models
+
+        stt_card = QtWidgets.QFrame()
+        stt_card.setObjectName("card")
+        sc_lay = QtWidgets.QVBoxLayout(stt_card)
+        sc_lay.setContentsMargins(20, 16, 20, 16)
+        sc_lay.setSpacing(8)
+        st = QtWidgets.QLabel("Speech-to-Text (STT) — ทำงานในเครื่องเท่านั้น")
+        st.setObjectName("cardTitle")
+        sc_lay.addWidget(st)
+        srow = QtWidgets.QHBoxLayout()
+        srow.addWidget(QtWidgets.QLabel("โมเดล:"))
+        self.stt_model = QtWidgets.QComboBox()
+        avail = available_stt_models()
+        # ผู้ใช้เลือกได้เฉพาะโมเดลที่มีในเครื่อง + ค่าที่ config เลือกอยู่ (ระบุถ้าไม่พบ)
+        candidates = list(dict.fromkeys(avail + [cfg.stt_model, "small", "medium"]))
+        for name in candidates:
+            label = name if name in avail else f"{name} — ไม่พบในเครื่อง"
+            self.stt_model.addItem(label, name)
+        idx = self.stt_model.findData(cfg.stt_model)
+        if idx >= 0:
+            self.stt_model.setCurrentIndex(idx)
+        shint = QtWidgets.QLabel(
+            "เปลี่ยนทันที — บันทึกอัตโนมัติ (มีผลกับงานถัดไป; โมเดลใหม่ต้องคัดลอกเข้าโฟลเดอร์ models)")
+        shint.setObjectName("hint")
+        shint.setWordWrap(True)
+        srow.addWidget(self.stt_model)
+        srow.addWidget(shint)
+        srow.addStretch(1)
+        sc_lay.addLayout(srow)
+        col_lay.addWidget(stt_card)
+
         # --- การ์ด: AI Provider (ฟอร์มเดิมครบทุกฟิลด์ — ชื่อ widget ไม่เปลี่ยน) ---
         prov_card = QtWidgets.QFrame()
         prov_card.setObjectName("card")
@@ -188,7 +221,16 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         self.btn_export.clicked.connect(self._export_settings)
         self.btn_import.clicked.connect(self._import_settings)
         self.font_scale.currentIndexChanged.connect(self._on_font_scale)
+        self.stt_model.currentIndexChanged.connect(self._on_stt_model)
         self._load_provider()
+
+    def _on_stt_model(self, _index: int):
+        """Round 2: เลือกโมเดล STT → บันทึกทันที (มีผลกับงาน pipeline ถัดไป)."""
+        name = self.stt_model.currentData()
+        if not name:
+            return
+        self.cfg.stt_model = str(name)
+        self.cfg.save()
 
     def _on_font_scale(self, _index: int):
         """A4: เลือกขนาดฟอนต์ → บันทึก config + ใช้ทันทีทั้งแอป (ไม่ต้อง restart)."""
