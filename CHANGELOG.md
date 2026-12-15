@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added — Round 1 (อ้างอิง Meetily, 2026-12-15): Transcript tab + Copy/Export/Re-run + Drag-and-drop + ขนาดฟอนต์
+- A1 **แท็บ Transcript** ในหน้า Completed (`QTabWidget` "เอกสาร"/"Transcript"): pipeline เขียน transcript เป็น **sidecar `<stem>.transcript.json` ข้าง .md เสมอ** (artifact เดิมอยู่ใน temp ถูกลบตอนจบงาน) → แท็บแสดงทุกท่อนพร้อม timestamp, **คลิกท่อน → เปิดวิดีโอที่วินาทีนั้น** ผ่าน `videomd://` (mpv adapter เดิม); ท่อน text ว่างถูกข้าม; ไม่มี sidecar → hint บอกวิธีแก้
+- A2 **คัดลอก + Export**: ปุ่ม "คัดลอก" (clipboard) + "Export…" (.txt/.html — ไฟล์ .md ต้นฉบับไม่ถูกแตะ); ปุ่ม **"รันซ้ำ (Re-run)"** ในหน้า Queue: confirm dialog AC-18 ก่อนเสมอ (เขียนทับ .md เดิม), งาน completed/failed/cancelled เท่านั้น, `QueueWorker` รับ `overwrite_job_ids` (set แชร์กับ worker ที่รันอยู่), วิดีโอต้นฉบับไม่ถูกแตะ
+- A3 **Drag-and-drop** เข้าหน้า Import: ลากไฟล์ .mp4 หรือโฟลเดอร์ (สแกนย่อยตาม checkbox recursive) — รับเฉพาะ .mp4, ลากแล้วไม่มีไฟล์รองรับ → แจ้งทันทีพร้อมรายการค้างเดิมไม่หาย
+- A4 **ขนาดฟอนต์ทั้งแอป**: การ์ด "การแสดงผล" ใน Settings (ปกติ/ใหญ่/ใหญ่ขึ้น/ใหญ่มาก = 1.0/1.15/1.3/1.5) — เปลี่ยนทันที + บันทึก `ui_font_scale`; `theme.apply_font_scale()` (bound 9–24pt); หน้า Settings re-layout เป็น **section card + scroll** ("การแสดงผล" + "AI Provider") แบบ Meetily Preferences — ชื่อ widget เดิมครบทุกตัว (เทสต์เดิมไม่แตะ)
+- regression ใหม่ 15 (`test_round1_meetily_ui.py` 14 + `test_pipeline_sidecar.py` 1) → suite **350 passed + 4 skipped**, ruff clean, guard 0
+
 ### Fixed — บั๊ก #35 (2026-12-14): OpenRouter Test Connection ไม่ผ่าน — เครือข่ายบังคับ proxy แต่ httpx ไม่อ่าน IE settings
 - หลักฐาน: PowerShell `Invoke-WebRequest https://openrouter.ai/api/v1/models` = 200 แต่ Python `httpx.get()` = `ConnectError [WinError 10054]`; ระบบมี `ProxyEnable=1, ProxyServer=http://muproxy-basic.mahidol:8080` (PowerShell/เบราว์เซอร์อ่านอัตโนมัติ, httpx ไม่) — ยืนยันว่าผ่าน proxy ได้ (HTTP 200, 466 models)
 - แก้: `ProviderConfig.proxy_url` (ว่าง=direct) + `http_client()` รองรับ `proxy=` ทั้ง 4 providers + หน้า Settings เพิ่มช่อง "Proxy URL" + hint (carry ผ่าน save/snapshot/profiles)

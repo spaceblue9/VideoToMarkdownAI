@@ -23,11 +23,14 @@ RUNNABLE_STATES = ("probing", "extracting", "transcribing", "summarizing", "rend
 class QueueWorker(QtCore.QRunnable):
     """Processes queued/paused jobs sequentially; cancel/pause checked between stages."""
 
-    def __init__(self, cfg: AppConfig, db: Database):
+    def __init__(self, cfg: AppConfig, db: Database, overwrite_job_ids: set | None = None):
         super().__init__()
         self.cfg = cfg
         self.db = db
         self._cancel = False
+        # A2 (Re-run): job ที่ผู้ใช้กด "รันซ้ำ" — output เดิมจะถูกเขียนทับ
+        # (มี dialog ยืนยัน AC-18 แล้วที่หน้า Queue ก่อนถึงที่นี่)
+        self._overwrite_job_ids = overwrite_job_ids if overwrite_job_ids is not None else set()
         # บั๊ก #27: PySide6 6.12 — Signal ที่ประกาศบน QRunnable (ทั้ง class-level
         # และ instance-level) ไม่ถูก bind (ไม่มี .connect/.emit; emit/attr access
         # ทำให้ process crash ทันที) — ใช้ threading.Event + callback object แทน
@@ -90,7 +93,7 @@ class QueueWorker(QtCore.QRunnable):
                 provider=provider,
                 job_id=job.job_id,
                 cancel=lambda: self._cancel,
-                overwrite=False,
+                overwrite=job.job_id in self._overwrite_job_ids,
             )
         except Exception:
             if self._cancel:

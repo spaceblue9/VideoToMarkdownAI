@@ -17,8 +17,10 @@
 - Export เป็น Markdown (UTF-8, YAML frontmatter, **atomic write** — ไม่เขียนทับเงียบๆ)
 - ลิงก์ `videomd://open?id=<video_id>&t=<seconds>` ในไฟล์ .md เปิดวิดีโอใน mpv/VLC ที่เวลาจริงของ segment
 - ลงทะเบียน protocol handler `videomd://` ระดับ HKCU (ไม่ต้องใช้ admin)
-- Queue แบบ background worker: progress %, cancel/retry, ปุ่มถูกล็อกขณะรัน, ลบงานได้ (confirm dialog + ไม่แตะไฟล์วิดีโอต้นฉบับ)
-- หน้า Completed: เครื่องมือแก้ไข Markdown (Code/Image/Image Base64/Link/Collapsible/Highlight/Mermaid) + เครื่องมืออ่าน (ซูมฟอนต์, ค้นหาพร้อมไฮไลต์ทุก match) + live preview + save แบบยืนยัน (AC-18)
+- Queue แบบ background worker: progress %, cancel/retry, **รันซ้ำ (Re-run — AC-18 confirm ก่อนเขียนทับ)**, ปุ่มถูกล็อกขณะรัน, ลบงานได้ (confirm dialog + ไม่แตะไฟล์วิดีโอต้นฉบับ)
+- นำเข้าแบบ **drag-and-drop** (ลากไฟล์ .mp4 หรือโฟลเดอร์มาวางในหน้า Import)
+- หน้า Completed: แท็บ **"เอกสาร"** (เครื่องมือแก้ไข Markdown + เครื่องมืออ่าน + live preview + save แบบยืนยัน AC-18 + **คัดลอก/Export .txt/.html**) และแท็บ **"Transcript"** (คำถอดเสียงทุกท่อน — **คลิกท่อน → เปิดวิดีโอที่วินาทีนั้น** จาก sidecar `<stem>.transcript.json`)
+- Settings แบบ section card: **ขนาดตัวอักษรทั้งแอป (เปลี่ยนทันที + persist ใน `ui_font_scale`)** + ฟอร์ม provider ครบฟิลด์
 - API keys เก็บใน **Windows Credential Manager เท่านั้น** — ไม่อยู่ใน config/log/DB/ไฟล์ .md โดยเด็ดขาด
 
 ## 2. Requirements

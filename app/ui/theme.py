@@ -23,6 +23,19 @@ ERR = "#B4485D"
 RUN = "#3E6FB8"
 
 FONT_FAMILY = "Segoe UI"  # glyph ไทย fallback อัตโนมัติ (Leelawadee UI/Tahoma)
+BASE_FONT_PT = 11.0       # ขนาดพื้นฐาน — ui_font_scale คูณเข้า (A4: ผู้ใช้เลือกขนาดฟอนต์ได้)
+
+
+def apply_font_scale(app, scale: float) -> None:
+    """ตั้งขนาดฟอนต์ทั้งแอปจาก ui_font_scale (เรียกจาก Settings — มีผลทันที).
+
+    bound 9..24 pt กันค่าผิด ๆ ทำให้ UI reading ไม่ได้; widget ที่ไม่ override
+    font เอง will สืบทอดจาก QApplication อัตโนมัติ
+    """
+    scale = max(0.75, min(2.0, float(scale)))
+    f = app.font()
+    f.setPointSizeF(max(9.0, min(24.0, BASE_FONT_PT * scale)))
+    app.setFont(f)
 
 
 def app_stylesheet() -> str:
@@ -55,6 +68,9 @@ QLabel#devName {{ font-size: 14px; font-weight: 700; color: {HEAD}; }}
 
 QFrame#card {{
     background: {CARD}; border: 1px solid {CARD_BORDER}; border-radius: 14px;
+}}
+QFrame#card QLabel#cardTitle {{
+    font-size: 14px; font-weight: 700; color: {HEAD};
 }}
 
 /* ---------- pane cards (หน้า Completed: อ่าน/แก้ไข) ---------- */

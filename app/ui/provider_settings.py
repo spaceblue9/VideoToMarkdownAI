@@ -26,19 +26,68 @@ PROVIDER_DEFAULTS = {
 
 
 class ProviderSettingsPage(QtWidgets.QWidget):
+    # A4: ขนาดฟอนต์ทั้งแอป (Meetily มี font size selector ใน Preferences)
+    FONT_SCALE_CHOICES = ((1.0, "ปกติ"), (1.15, "ใหญ่"), (1.3, "ใหญ่ขึ้น"), (1.5, "ใหญ่มาก"))
+
     def __init__(self, cfg: AppConfig):
         super().__init__()
         self.cfg = cfg
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 24)
-        lay.setSpacing(12)
-        h = QtWidgets.QLabel("ตั้งค่า AI Provider")
+        outer = QtWidgets.QVBoxLayout(self)
+        outer.setContentsMargins(28, 24, 28, 24)
+        outer.setSpacing(12)
+        h = QtWidgets.QLabel("ตั้งค่า")
         h.setObjectName("h2")
-        lay.addWidget(h)
         hint = QtWidgets.QLabel(
             "API key เก็บใน Windows Credential Manager เท่านั้น — ไม่อยู่ใน config/log/export")
         hint.setObjectName("hint")
-        lay.addWidget(hint)
+        outer.addWidget(h)
+        outer.addWidget(hint)
+
+        # A4: เรียบเรียงเป็น section card + scroll (แบบ Meetily Preferences)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        outer.addWidget(scroll, 1)
+        col = QtWidgets.QWidget()
+        col_lay = QtWidgets.QVBoxLayout(col)
+        col_lay.setContentsMargins(0, 0, 8, 0)
+        col_lay.setSpacing(14)
+
+        # --- การ์ด: การแสดงผล (ขนาดฟอนต์) ---
+        display_card = QtWidgets.QFrame()
+        display_card.setObjectName("card")
+        dc_lay = QtWidgets.QVBoxLayout(display_card)
+        dc_lay.setContentsMargins(20, 16, 20, 16)
+        dc_lay.setSpacing(8)
+        dt = QtWidgets.QLabel("การแสดงผล")
+        dt.setObjectName("cardTitle")
+        dc_lay.addWidget(dt)
+        frow = QtWidgets.QHBoxLayout()
+        frow.addWidget(QtWidgets.QLabel("ขนาดตัวอักษร:"))
+        self.font_scale = QtWidgets.QComboBox()
+        for scale, label in self.FONT_SCALE_CHOICES:
+            self.font_scale.addItem(label, scale)
+        # pre-select ตาม cfg (ใกล้ค่าที่สุด) — ต่อ signal หลัง set เท่านั้น
+        best = min(range(len(self.FONT_SCALE_CHOICES)),
+                   key=lambda i: abs(self.FONT_SCALE_CHOICES[i][0] - cfg.ui_font_scale))
+        self.font_scale.setCurrentIndex(best)
+        fhint = QtWidgets.QLabel("เปลี่ยนทันทีทั้งแอป — บันทึกอัตโนมัติ (มีผลกับหน้าต่างถัดไปด้วย)")
+        fhint.setObjectName("hint")
+        frow.addWidget(self.font_scale)
+        frow.addWidget(fhint)
+        frow.addStretch(1)
+        dc_lay.addLayout(frow)
+        col_lay.addWidget(display_card)
+
+        # --- การ์ด: AI Provider (ฟอร์มเดิมครบทุกฟิลด์ — ชื่อ widget ไม่เปลี่ยน) ---
+        prov_card = QtWidgets.QFrame()
+        prov_card.setObjectName("card")
+        pc_lay = QtWidgets.QVBoxLayout(prov_card)
+        pc_lay.setContentsMargins(20, 16, 20, 16)
+        pc_lay.setSpacing(10)
+        pt = QtWidgets.QLabel("AI Provider")
+        pt.setObjectName("cardTitle")
+        pc_lay.addWidget(pt)
 
         form = QtWidgets.QFormLayout()
         self.provider = QtWidgets.QComboBox()
@@ -98,7 +147,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         form.addRow("Timeout (วินาที):", self.timeout)
         form.addRow("", self.cloud_optin)
         form.addRow("", self.allow_http)
-        lay.addLayout(form)
+        pc_lay.addLayout(form)
 
         btn_row = QtWidgets.QHBoxLayout()
         btn_row.setSpacing(8)
@@ -110,7 +159,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         for b in (self.btn_save, self.btn_test, self.btn_models, self.btn_test_summary):
             btn_row.addWidget(b)
         btn_row.addStretch(1)
-        lay.addLayout(btn_row)
+        pc_lay.addLayout(btn_row)
 
         # --- T309: settings transfer (no credentials ever leave/import via file) ---
         transfer_row = QtWidgets.QHBoxLayout()
@@ -121,13 +170,15 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         transfer_row.addWidget(self.btn_export)
         transfer_row.addWidget(self.btn_import)
         transfer_row.addStretch(1)
-        lay.addLayout(transfer_row)
+        pc_lay.addLayout(transfer_row)
 
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(160)
-        lay.addWidget(self.log)
-        lay.addStretch(1)
+        pc_lay.addWidget(self.log)
+        col_lay.addWidget(prov_card)
+        col_lay.addStretch(1)
+        scroll.setWidget(col)
 
         self.provider.currentIndexChanged.connect(self._load_provider)
         self.btn_save.clicked.connect(self._save)
@@ -136,7 +187,19 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         self.btn_test_summary.clicked.connect(self._test_summary)
         self.btn_export.clicked.connect(self._export_settings)
         self.btn_import.clicked.connect(self._import_settings)
+        self.font_scale.currentIndexChanged.connect(self._on_font_scale)
         self._load_provider()
+
+    def _on_font_scale(self, _index: int):
+        """A4: เลือกขนาดฟอนต์ → บันทึก config + ใช้ทันทีทั้งแอป (ไม่ต้อง restart)."""
+        from . import theme
+
+        scale = float(self.font_scale.currentData())
+        self.cfg.ui_font_scale = scale
+        self.cfg.save()
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            theme.apply_font_scale(app, scale)
 
     # ------------------------------------------------------------------
     # T309: settings export / import (credentials excluded by design + policy)

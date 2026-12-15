@@ -198,11 +198,18 @@ class PreviewPage(QtWidgets.QWidget):
         self.lbl = QtWidgets.QLabel("เลือกไฟล์ Markdown จากหน้า Queue หรือเปิดเอง")
         self.lbl.setObjectName("hint")
         btn_open = QtWidgets.QPushButton("เปิดไฟล์ .md…")
-        btn_save = QtWidgets.QPushButton("บันทึก (ยืนยันการเขียนทับ)")
-        btn_save.setObjectName("primary")
+        self.btn_save = QtWidgets.QPushButton("บันทึก (ยืนยันการเขียนทับ)")
+        self.btn_save.setObjectName("primary")
+        # A2: คัดลอก + Export (.txt / .html) — แบบ Meetily "Copy / Export"
+        self.btn_copy = QtWidgets.QPushButton("คัดลอก")
+        self.btn_copy.setToolTip("คัดลอกเนื้อหา Markdown ที่แก้ไขทั้งหมดไป clipboard")
+        self.btn_export = QtWidgets.QPushButton("Export…")
+        self.btn_export.setToolTip("บันทึกเป็น .txt หรือ .html (ไฟล์ .md เดิมไม่ถูกแตะ)")
         top.addWidget(self.lbl, 1)
         top.addWidget(btn_open)
-        top.addWidget(btn_save)
+        top.addWidget(self.btn_copy)
+        top.addWidget(self.btn_export)
+        top.addWidget(self.btn_save)
         lay.addLayout(top)
 
         splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
@@ -239,10 +246,36 @@ class PreviewPage(QtWidgets.QWidget):
         ep.addWidget(self.editor, 1)
         splitter.addWidget(edit_pane)
         splitter.setSizes([1, 1])
-        lay.addWidget(splitter, 1)
+
+        # A1: แท็บ แบบ Meetily — "เอกสาร" (อ่าน/แก้ไข) + "Transcript" (ถอดเสียง)
+        self.tabs = QtWidgets.QTabWidget()
+        self.tabs.setObjectName("docTabs")
+        self.tabs.addTab(splitter, "เอกสาร")
+        ts_pane = QtWidgets.QFrame()
+        ts_pane.setObjectName("paneCard")
+        tp = QtWidgets.QVBoxLayout(ts_pane)
+        tp.setContentsMargins(14, 12, 14, 14)
+        tp.setSpacing(8)
+        self.title_transcript = QtWidgets.QLabel("Transcript (ถอดเสียง)")
+        self.title_transcript.setObjectName("paneTitle")
+        tp.addWidget(self.title_transcript)
+        self.transcript_hint = QtWidgets.QLabel(
+            "เปิดไฟล์ .md ที่มีไฟล์ transcript ข้างๆ (ชื่อ <ชื่อไฟล์>.transcript.json)")
+        self.transcript_hint.setObjectName("hint")
+        self.transcript_hint.setWordWrap(True)
+        tp.addWidget(self.transcript_hint)
+        self.transcript_list = QtWidgets.QListWidget()
+        self.transcript_list.setObjectName("transcriptList")
+        self.transcript_list.setToolTip("คลิกแถวใดแถว → เปิดวิดีโอที่วินาทีนั้น (mpv)")
+        tp.addWidget(self.transcript_list, 1)
+        self.tabs.addTab(ts_pane, "Transcript")
+        lay.addWidget(self.tabs, 1)
 
         btn_open.clicked.connect(self._choose_file)
-        btn_save.clicked.connect(self._save)
+        self.btn_save.clicked.connect(self._save)
+        self.btn_copy.clicked.connect(self._copy_all)
+        self.btn_export.clicked.connect(self._export_as)
+        self.transcript_list.itemClicked.connect(self._on_transcript_clicked)
         # live preview (debounce 300ms) — ไม่ render ทุก keystroke
         self._render_timer = QtCore.QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -330,7 +363,63 @@ class PreviewPage(QtWidgets.QWidget):
         self._dirty = False
         self.title_edit.setText("แก้ไข (Markdown)")
         self.lbl.setText(str(p))
+        self.tabs.setCurrentIndex(0)
         self._render(text)
+        self._load_transcript(p)
+
+    # --- A1: แท็บ Transcript (sidecar <stem>.transcript.json ข้าง .md) ---
+    def _load_transcript(self, md_path: Path):
+        import json
+
+        self.transcript_list.clear()
+        self._transcript_video_id = None
+        sidecar = md_path.parent / f"{md_path.stem}.transcript.json"
+        if not sidecar.exists():
+            self.title_transcript.setText("Transcript (ถอดเสียง)")
+            self.transcript_hint.setText(
+                f"ไม่พบไฟล์ transcript ของเอกสารนี้ ({sidecar.name}) — "
+                "รันงานใหม่ (Re-run) เพื่อสร้าง sidecar")
+            return
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+            segments = data.get("segments", [])
+        except (OSError, ValueError, KeyError) as e:
+            self.transcript_hint.setText(f"อ่าน transcript ไม่สำเร็จ: {e}")
+            return
+        from ..core.models import format_timestamp
+
+        self._transcript_video_id = str(data.get("video_id") or "")
+        for s in segments:
+            try:
+                start = float(s["start"])
+                text = str(s["text"]).strip()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not text:
+                continue
+            item = QtWidgets.QListWidgetItem(f"{format_timestamp(start)}   {text}")
+            item.setData(QtCore.Qt.ItemDataRole.UserRole, start)
+            item.setToolTip("คลิก → เปิดวิดีโอที่วินาทีนี้")
+            self.transcript_list.addItem(item)
+        self.title_transcript.setText(f"Transcript (ถอดเสียง) — {len(segments)} ท่อน")
+        self.transcript_hint.setText(
+            "คลิกแถวเพื่อเปิดวิดีโอที่วินาทีนั้น (ต้องใช้ videomd:// ลงทะเบียน — ดูหน้า About)")
+
+    @QtCore.Slot(object)
+    def _on_transcript_clicked(self, item):
+        start = item.data(QtCore.Qt.ItemDataRole.UserRole)
+        vid = getattr(self, "_transcript_video_id", None)
+        if start is None or not vid:
+            QtWidgets.QMessageBox.warning(
+                self, "Transcript",
+                "เปิดวิดีโอไม่ได้ — ไม่พบบันทึก video_id ในไฟล์ transcript")
+            return
+        from ..player.open_url import handle_open_url
+
+        rc = handle_open_url(f"videomd://open?id={vid}&t={int(start)}", self.cfg, gui=True)
+        if rc != 0:
+            QtWidgets.QMessageBox.warning(
+                self, "เปิดวิดีโอ", f"เปิดไม่สำเร็จ (code {rc}) — ตรวจการลงทะเบียน videomd:// ในหน้า About")
 
     def _render(self, md_text: str):
         # base_dir = โฟลเดอร์ของ .md ที่เปิด → ภาพ relative resolve เป็น file URL
@@ -527,5 +616,31 @@ class PreviewPage(QtWidgets.QWidget):
         self._dirty = False
         self.title_edit.setText("แก้ไข (Markdown)")
         self.lbl.setText(f"บันทึกแล้ว: {self.current_path}")
+
+    # --- A2: คัดลอก + Export (.txt / .html) — ไฟล์ .md เดิมไม่ถูกแตะ ---
+    def _copy_all(self):
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            app.clipboard().setText(self.editor.toPlainText())
+            self.lbl.setText("คัดลอกเนื้อหาแล้ว (ใน clipboard)")
+
+    def _export_as(self):
+        text = self.editor.toPlainText()
+        stem = self.current_path.stem if self.current_path else "document"
+        path, _flt = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Export เอกสาร", f"{stem}.txt",
+            "Plain Text (*.txt);;HTML (*.html)")
+        if not path:
+            return
+        p = Path(path)
+        if p.suffix.lower() == ".html":
+            body = md_to_html(text, font_pt=_ZOOM_STEPS[self._zoom_i],
+                              base_dir=self.current_path.parent if self.current_path else None)
+            p.write_text(body, encoding="utf-8", newline="\n")
+        else:
+            if p.suffix == "":
+                p = p.with_suffix(".txt")
+            p.write_text(text, encoding="utf-8", newline="\n")
+        self.lbl.setText(f"Export แล้ว: {p}")
 
 

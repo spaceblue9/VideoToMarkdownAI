@@ -15,11 +15,11 @@
 | Player | VLC ติดตั้ง (`C:\Program Files\VideoLAN\VLC\vlc.exe`); **mpv 0.42.0 ติดตั้งแล้ว** (`C:\Program Files\MPV Player\mpv.exe` — winget `shinchiro.mpv`) |
 | เครือข่าย | Python TLS ไป pypi/github ถูกบล็อก (WinError 10054); **มี live API test แล้ว**: Open WebUI ที่ `https://172.29.84.14` (CA: "Open WebUI Local CA" → `certs/openwebui_local_ca.pem`) |
 
-## 2. ผลรันล่าสุด (2026-12-14, ครั้งที่สิบสาม — บั๊ก #35 เครือข่ายบังคับ proxy, httpx ไม่อ่าน IE settings)
+## 2. ผลรันล่าสุด (2026-12-15, ครั้งที่สิบสี่ — Round 1 อ้างอิง Meetily: Transcript tab + Copy/Export/Re-run + Drag-and-drop + ขนาดฟอนต์)
 
 ```
 > python -m pytest        (เครื่องนี้ — videomd:// ลงทะเบียนจริงอยู่)
-336 passed, 4 skipped
+350 passed, 4 skipped
 
 > python -m ruff check app scripts tests entry_videomd.py
 All checks passed!
@@ -27,6 +27,8 @@ All checks passed!
 > python scripts\check_encoding.py
 suspect chars: 0
 ```
+
+(ก่อนหน้า: 2026-12-14 ครั้งที่สิบสาม = 336 + 4 หลังบั๊ก #35 proxy_url — carrier ผ่าน save/snapshot/profiles ครบ + ช่อง Proxy UI + regression 3 + verify live ผ่าน proxy 200/466 models)
 
 (ก่อนหน้า: 2026-12-14 ครั้งที่สิบเอ็ด = 331 + 4 หลังฟีเจอร์เครื่องมือ Markdown หน้า Completed + จัด layout ตามคำขอผู้ใช้ (เครื่องมือข้างเฟรมถูกข้าง — screenshot ตรวจก่อน ship))
 
@@ -42,10 +44,12 @@ suspect chars: 0
 
 Skip 4 รายการ: `test_find_player_none_available` (เครื่องนี้มี VLC ติดตั้งจริง) + 3 `test_protocol_registration` (skip โดย design เมื่อ `videomd://` ถูก register อยู่ — "refusing to disturb"; ยืนยัน Suite เขียวเต็มเมื่อ unregister ครั้งล่าสุด 2026-12-11)
 
-## 3. จำนวน tests แยกไฟล์ (340 collected = 336 passed + 4 skipped)
+## 3. จำนวน tests แยกไฟล์ (354 collected = 350 passed + 4 skipped)
 
 | ไฟล์ | จำนวน | ครอบคลุม |
 |---|---|---|
+| tests/unit/test_round1_meetily_ui.py | 14 | **Round 1 (อ้างอิง Meetily, 2026-12-15)**: A4 font scale (apply+save+pre-select ใกล้ค่าสุด, re-layout แล้วชื่อ widget provider เดิมครบ), A1 transcript tab (โหลด segments, ข้าม text ว่าง, timestamp, คลิก → `videomd://open?id=...&t=...`), A1 sidecar หาย → hint, A2 คัดลอกเข้า clipboard, A2 Export .txt/.html (.md ต้นฉบับไม่ถูกแตะ), A2 Re-run (reset state+overwrite set, ปิดระหว่าง running, spawn worker แชร์ set เดียวกัน, dialog No → ไม่แตะงาน), A3 drop ไฟล์+โฟลเดอร์สแกนย่อย (กรอง .txt), A3 drop ไม่มีไฟล์รองรับ → แจ้ง |
+| tests/integration/test_pipeline_sidecar.py | 1 | **A1**: pipeline เขียน `<stem>.transcript.json` ข้าง .md เสมอ (artifact temp ถูกลบ) — `Transcript.from_dict` round-trip + artifact kind `transcript_sidecar` |
 | tests/unit/test_markdown_preview_tools.py | 26 | **เครื่องมือ Markdown (2026-12-14)**: renderer `md_to_html()` (heading/bold/code/highlight/fence/mermaid label/details allowlist/script escape/videomd ทั้ง `&`+`&amp;`), allowlist สคีมี RFC (javascript:/file:/data-text ปฏิเสธ — colon เดียว), ภาพ relative → file URL, toolbar 7+4 ปุ่ม, **pane align (เครื่องมือข้างเฟรมถูกข้าง)**, snippet ห่อ/placeholder, ซูมฟอนต์, ค้นหา N/ทั้งหมด, save confirm AC-18, b64 bound 10MB |
 | tests/unit/test_job_provider_display.py | 2 | **บั๊ก #33 (2026-12-14)**: ImportPage สร้าง job พร้อม provider/model จาก cfg + คอลัมน์ 5 แสดง "ไม่ระบุ" เมื่อ NULL (ไม่ใช่ "/") |
 | tests/unit/test_job_delete.py | 10 | **ลบงาน (2026-12-14)**: plan เก็บ output .md + `<stem>_frames/` + temp dir `videomd_audio_*`; ลบไฟล์+dir+DB row ตาม FK; วิดีโอต้นฉบับไม่ถูกลบแม้ artifact ชี้; งาน running/ไม่พบ → E_JOB_DELETE; ไฟล์ล็อก → abort ทั้งก้อน DB ไม่แตะ; ไฟล์หาย = ข้ามเงียบ; video row เหลือเมื่อมี job อื่น; UI gating + confirm No/Yes |
@@ -323,6 +327,11 @@ Start-Process "videomd://open?id=vid_92250d01a9ef40928f6f&t=25"
 34. **สลับ Provider เป็น OpenRouter แล้ว Base URL/Model ID/CA ยังค้างค่าของ OpenWebUI เดิม** (พบ 2026-12-14 จาก screenshot ผู้ใช้): `_load_provider()` เดิมโหลดค่าจาก cfg เฉพาะเมื่อ `cur.provider_id == pid` — ถ้าสลับ combo เป็น provider อื่น ช่องฟอร์มไม่ถูกแตะเลย → ผู้ใช้เห็น URL/CA ของ provider เก่าปนกับ provider ใหม่ (เสี่ยงบันทึก config ผิด) → แก้: (ก) เพิ่ม `AppConfig.provider_profiles` (dict non-secret ต่อ provider — persist ใน config.json); (ข) `_load_provider()` snapshot ค่าของ provider ก่อนสลับ (`_snapshot(prev)`) แล้วโหลดของใหม่จาก profile → default (`PROVIDER_DEFAULTS`: openrouter=`https://openrouter.ai`, ollama/lmstudio=local port, openwebui=ว่างเพราะขึ้นกับหน่วยงาน); (ค) `_save()` snapshot provider ที่ active ด้วย; regression 2 ตัว (`test_provider_settings.py`: สลับไป-กลับค่าไม่ค้าง/ไม่หาย + profile survive save/reopen) → suite 333 + 4
 
 35. **Test Connection OpenRouter ไม่สำเร็จบนเครือข่ายองค์กร — Python TLS โดน RST ทั้งที่ PowerShell ใช้ได้** (พบ 2026-12-14 จากผู้ใช้: "Test Connection: ไม่สำเร็จ"): หลักฐาน — `Invoke-WebRequest https://openrouter.ai/api/v1/models` = HTTP 200 แต่ `httpx.get()` ใน venv = `ConnectError [WinError 10054]`; ต้นเหตุ: เครือข่าย (mahidol) บังคับผ่าน proxy — IE/Windows settings มี `ProxyEnable=1, ProxyServer=http://muproxy-basic.mahidol:8080` ซึ่ง PowerShell/เบราว์เซอร์อ่านอัตโนมัติ แต่ **Python httpx ไม่อ่าน IE proxy settings** (ยืนยัน: `httpx.get(..., proxy=...)` = HTTP 200, 466 models) — เดิมไม่มีทางกรอก proxy ที่ไหนเลย → แก้: (ก) `ProviderConfig.proxy_url` (ว่าง = direct); (ข) `http_client(..., proxy_url)` → `httpx.AsyncClient(proxy=...)` ทั้ง 4 providers; (ค) หน้า Settings เพิ่มช่อง "Proxy URL" + hint + carry ผ่าน save/_snapshot/profiles; regression 3 (`test_provider_openrouter.py` 2: spy ยืนยัน proxy ส่งถึง + ไม่กรอก = direct, `test_provider_settings.py` 1: roundtrip ช่อง) → suite 336 + 4; หมายเหตุ: นี่คือ root cause เดียวกับ network constraint ที่บันทึกใน TASK_STATUS (pypi/github TLS fail) — powershell Schannel ผ่าน, Python ผ่าน proxy เท่านั้น
+
+**Round 1 (Meetily) 2026-12-15 — บั๊กที่พบ+แก้ระหว่างพัฒนา (ต่อเลขจาก #35):**
+
+36. **อักษรจีนปนในโค้ดใหม่ 3 จุด** ระหว่างเขียน Round 1 — comment 2 จุด (`jobs.py`, `queue_view.py` — คำจีนความหมายว่า "จะถูก") + dialog text 1 จุด (`import_dialog.py` — คำจีนความหมายว่า "กำลังจะ") — encoding guard จับได้ทั้งหมดก่อน commit → แก้ทันทีทุกจุด (ยืนยันว่า guard ทำงานตาม-designed); บทเรียน: การพิมพ์ไทย-ปนอังกฤษเร็ว ๆ มีแนวโน้มหลุด CJK → guard ต้องรันหลังทุก edit เสมอ
+37. **เทสต์ใหม่ 2 ตัว fail ครั้งแรกจากตัวเทสต์เอง (ไม่ใช่ product code)**: (ก) `_FakeWorker` ขาด `wait_finished()` → `_update_buttons` AttributeError — จริง ๆ แล้วเป็นหลักฐานดีว่า gating path ถูกเรียกใน flow Re-run; (ข) assertion ของ export .txt มีอักษรเวียดนามปนในข้อความทดสอบเอง → encoding guard จับ → แก้เป็นข้อความไทยสะอาด; บทเรียน: ข้อความทดสอบเองก็ติดโรคเดียวกัน — guard ต้องครอบคลุม `tests/` (ครอบคลุมอยู่แล้ว)
 
 ## 7. วิธีรันซ้ำ
 

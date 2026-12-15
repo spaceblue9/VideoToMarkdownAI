@@ -55,6 +55,9 @@ class QueuePage(QtWidgets.QWidget):
         self.jobs = JobRepository(self.db)
         self.videos = VideoRepository(self.db)
         self._worker = None
+        # A2 (Re-run): job ที่ผู้ใช้ยืนยันให้เขียนทับ output เดิม —
+        # set นี้ถูกแชร์กับ QueueWorker ตัวที่รันอยู่ (อ่านต่อ job)
+        self._rerun_overwrite: set = set()
         # บั๊ก #31: bridge signal สำหรับเรียก refresh จาก worker thread ไปบน GUI thread
         self._refresh_bridge = _RefreshBridge(self)
         self._refresh_bridge.refresh_now.connect(self.refresh)
@@ -89,12 +92,16 @@ class QueuePage(QtWidgets.QWidget):
         self.btn_cancel = QtWidgets.QPushButton("ยกเลิกงานที่เลือก")
         self.btn_cancel.setObjectName("danger")
         self.btn_retry = QtWidgets.QPushButton("Retry งานที่ล้มเหลว")
+        self.btn_rerun = QtWidgets.QPushButton("รันซ้ำ (Re-run)")
+        self.btn_rerun.setToolTip(
+            "รันงานที่เลือกใหม่ทั้งหมด (ถอดเสียง+สรุป) — Markdown เดิมจะถูกเขียนทับ "
+            "(มี dialog ยืนยันก่อน)")
         self.btn_delete = QtWidgets.QPushButton("ลบงานที่เลือก")
         self.btn_delete.setObjectName("danger")
         self.btn_open = QtWidgets.QPushButton("เปิด output")
         self.btn_open_video = QtWidgets.QPushButton("เปิดวิดีโอ")
         for b in (self.btn_refresh, self.btn_start, self.btn_cancel, self.btn_retry,
-                  self.btn_delete, self.btn_open, self.btn_open_video):
+                  self.btn_rerun, self.btn_delete, self.btn_open, self.btn_open_video):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
@@ -103,6 +110,7 @@ class QueuePage(QtWidgets.QWidget):
         self.btn_start.clicked.connect(self._start_pending)
         self.btn_cancel.clicked.connect(self._cancel_selected)
         self.btn_retry.clicked.connect(self._retry_failed)
+        self.btn_rerun.clicked.connect(self._rerun_selected)
         self.btn_delete.clicked.connect(self._delete_selected)
         self.btn_open.clicked.connect(self._open_output)
         self.btn_open_video.clicked.connect(self._open_video)
@@ -119,6 +127,7 @@ class QueuePage(QtWidgets.QWidget):
         videos = {v.video_id: v for v in self.videos.all()}
         self.table.setRowCount(len(jobs))
         self._job_ids = []
+        self._job_states = []
         running: tuple[str, str, int] | None = None  # (fname, state, pct)
         for r, j in enumerate(jobs):
             v = videos.get(j.video_id)
@@ -149,6 +158,7 @@ class QueuePage(QtWidgets.QWidget):
             bar.setTextVisible(True)
             self.table.setCellWidget(r, 3, bar)
             self._job_ids.append(j.job_id)
+            self._job_states.append(j.state)
             if is_running and running is None:
                 running = (fname, j.state, pct)
         if running:
@@ -170,6 +180,11 @@ class QueuePage(QtWidgets.QWidget):
         self.btn_delete.setEnabled(sel)
         self.btn_open.setEnabled(sel)
         self.btn_open_video.setEnabled(sel)
+        # A2: รันซ้ำได้เฉพาะงานที่ไม่กำลังรัน (กันซ้ำซ้อนกับ worker ที่active อยู่)
+        states = getattr(self, "_job_states", [])
+        r = self.table.currentRow()
+        state = states[r] if 0 <= r < len(states) else None
+        self.btn_rerun.setEnabled(sel and state in ("completed", "failed", "cancelled"))
 
     def _selected_job(self) -> str | None:
         r = self.table.currentRow()
@@ -178,22 +193,55 @@ class QueuePage(QtWidgets.QWidget):
         return None
 
     def _start_pending(self):
-        from ..core.jobs import QueueWorker
-
         # บั๊ก #27: PySide6 6.12 — QRunnable instance ไม่มี .start/.isActive
         # (inherited QThread member ถูกเอาออก) + Signal บน QRunnable ใช้ไม่ได้
         # → schedule ผ่าน QThreadPool + track worker เองด้วย list
-        self._active_workers = [w for w in self._active_workers if not w.wait_finished(0)]
-        if self._active_workers:
+        if self._has_active_worker():
             QtWidgets.QMessageBox.information(self, "Queue", "มี worker ทำงานอยู่แล้ว")
             return
-        self._worker = QueueWorker(self.cfg, self.db)
+        self._spawn_worker()
+        self._update_buttons()  # ปิด Start/Retry ทันที — ไม่ต้องรอ refresh รอบถัดไป
+
+    def _has_active_worker(self) -> bool:
+        self._active_workers = [w for w in self._active_workers if not w.wait_finished(0)]
+        return bool(self._active_workers)
+
+    def _spawn_worker(self):
+        from ..core.jobs import QueueWorker
+
+        self._worker = QueueWorker(self.cfg, self.db,
+                                   overwrite_job_ids=self._rerun_overwrite)
         # บั๊ก #31: ห้ามต่อ callback ตรงเข้า self.refresh (worker thread จะ touch widget
         # ข้าม thread → deadlock) — ต่อผ่าน bridge signal ที่ Qt queue ไป GUI thread เอง
         self._worker.finished_all.connect(self._refresh_bridge.refresh_now.emit)
         self._active_workers.append(self._worker)
         QtCore.QThreadPool.globalInstance().start(self._worker)
-        self._update_buttons()  # ปิด Start/Retry ทันที — ไม่ต้องรอ refresh รอบถัดไป
+
+    def _rerun_selected(self):
+        """A2 (Meetily-style retranscribe): รันงานที่เลือกใหม่ — AC-18 confirm
+        ก่อนเสมอเพราะ output .md เดิมจะถูกเขียนทับ."""
+        jid = self._selected_job()
+        if not jid:
+            return
+        states = getattr(self, "_job_states", [])
+        r = self.table.currentRow()
+        state = states[r] if 0 <= r < len(states) else None
+        if state not in ("completed", "failed", "cancelled"):
+            return
+        reply = QtWidgets.QMessageBox.question(
+            self, "รันซ้ำ",
+            f"รันงาน {jid[-8:]} ใหม่ทั้งหมด (ถอดเสียง + สรุป)?\n"
+            "ไฟล์ Markdown เดิมจะถูกเขียนทับเมื่อจบงาน (ยืนยันแล้วตาม AC-18)\n"
+            "วิดีโอต้นฉบับไม่ถูกแตะ",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
+            QtWidgets.QMessageBox.StandardButton.No)
+        if reply != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        self.jobs.set_state(jid, "queued", 0.0, error_code=None, error_message=None)
+        self._rerun_overwrite.add(jid)
+        if not self._has_active_worker():
+            self._spawn_worker()
+        self.refresh()
 
     def _cancel_selected(self):
         jid = self._selected_job()

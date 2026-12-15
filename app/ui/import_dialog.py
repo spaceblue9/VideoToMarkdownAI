@@ -17,13 +17,16 @@ class ImportPage(QtWidgets.QWidget):
     def __init__(self, cfg: AppConfig):
         super().__init__()
         self.cfg = cfg
+        self.setAcceptDrops(True)  # A3: ลากไฟล์/โฟลเดอร์ MP4 มาวางได้
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 24)
         lay.setSpacing(14)
         h = QtWidgets.QLabel("นำเข้าวิดีโอ (MP4)")
         h.setObjectName("h2")
-        hint = QtWidgets.QLabel("เลือกไฟล์หรือโฟลเดอร์ที่มีไฟล์ .mp4 แล้วเพิ่มเข้า คิวการทำงาน")
+        hint = QtWidgets.QLabel("เลือกไฟล์หรือโฟลเดอร์ที่มีไฟล์ .mp4 แล้วเพิ่มเข้า คิวการทำงาน — "
+                                "หรือลากไฟล์/โฟลเดอร์มาวางในหน้านี้ได้เลย")
         hint.setObjectName("hint")
+        hint.setWordWrap(True)
         lay.addWidget(h)
         lay.addWidget(hint)
 
@@ -85,6 +88,32 @@ class ImportPage(QtWidgets.QWidget):
             self.cfg.output_dir = d
             self.cfg.save()
             self.out_label.setText(f"Output: {d}")
+
+    # --- A3: drag-and-drop (ไฟล์ .mp4 หรือโฟลเดอร์) ---
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, event):
+        found: list[Path] = []
+        for url in event.mimeData().urls():
+            p = Path(url.toLocalFile())
+            if p.is_dir():
+                pattern = "**/*.mp4" if self.chk_recursive.isChecked() else "*.mp4"
+                found.extend(sorted(p.glob(pattern)))
+            elif p.is_file() and p.suffix.lower() == ".mp4":
+                found.append(p)
+        if not found:
+            QtWidgets.QMessageBox.information(
+                self, "นำเข้า", "ไม่พบไฟล์ .mp4 ที่ลากมา (รองรับไฟล์ .mp4 และโฟลเดอร์)")
+            return
+        # แทนที่รายการเดิมด้วยผล drop (ชัดเจนกว่าต่อท้าย — ผู้ใช้เห็นว่าอะไรจะถูกเพิ่ม)
+        self.pending = found
+        self.files_label.setText(f"ลากมา: พบ {len(found)} ไฟล์ MP4")
 
     def _enqueue(self):
         if not self.pending:

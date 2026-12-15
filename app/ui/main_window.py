@@ -17,9 +17,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cfg = cfg
         self.setWindowTitle("Video to Markdown AI — แปลงวิดีโอเป็น Markdown")
         self.resize(1200, 760)
-        font = self.font()
-        font.setPointSizeF(max(9.0, 11.0 * cfg.ui_font_scale))
-        self.setFont(font)
+        from . import theme
+
+        theme.apply_font_scale(self, self.cfg.ui_font_scale)
 
         splitter = QtWidgets.QSplitter(self)
         splitter.setHandleWidth(6)

@@ -248,6 +248,13 @@ def run_pipeline(
         md.atomic_write_text(out_md, content, overwrite=overwrite)
         md.export_manifest(video_id, video_path, rec.sha256, out_md)
         jobs.add_artifact(job.job_id, "markdown", str(out_md), md.content_checksum(content))
+        # A1 (Meetily-style transcript tab): บันทึก transcript เป็น sidecar ข้าง .md
+        # เสมอ — artifact ใน temp ถูกลบตอนจบงาน แต่ไฟล์นี้อยู่ถาวรให้หน้า
+        # Completed เปิดแท็บ Transcript + คลิก timestamp ข้ามวิดีโอได้
+        sidecar = out_dir / f"{stem}.transcript.json"
+        sidecar.write_text(
+            json.dumps(transcript.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+        jobs.add_artifact(job.job_id, "transcript_sidecar", str(sidecar))
         jobs.mark_completed(job.job_id, str(out_md))
 
         return PipelineResult(
