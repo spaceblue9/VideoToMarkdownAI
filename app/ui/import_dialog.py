@@ -1,15 +1,78 @@
-"""Import page — เลือกไฟล์/โฟลเดอร์, สร้าง job, เริ่ม queue worker."""
+"""Import page — เลือกไฟล์/โฟลเดอร์, ลิงก์ YouTube (#50), สร้าง job, เริ่ม queue worker."""
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
 from ..core.config import AppConfig
+from ..core.errors import AppError, VideoInvalid
 from ..media.formats import SUPPORT_FILTER, SUPPORTED_SUFFIXES, is_supported_media, scan_media_files
+from ..media.youtube import default_download_dir, validate_youtube_url
 from ..storage.db import Database
 from ..storage.job_repository import JobRepository
 from ..storage.video_repository import VideoRepository
+
+
+def _err_text(e: AppError) -> str:
+    """ข้อความ error สำหรับ dialog: Thai message ก่อน + detail ต่อท้าย (ตัดยาว)."""
+    if e.detail:
+        return f"{e.user_message_th}\n{e.detail}"[:600]
+    return e.user_message_th
+
+
+class _DownloadBridge(QtCore.QObject):
+    """#50 + บั๊ก #31: worker ดาวน์โหลดห้าม touch widget ตรง — progress/done/fail
+    เป็น Signal บน QObject (thread affinity = GUI) → emit จาก worker thread ปลอดภัย
+    Qt จะ queue การเรียก receiver ไปที่ GUI thread เอง (queued connection)."""
+
+    progress = QtCore.Signal(str, float)
+    done = QtCore.Signal(str)
+    fail = QtCore.Signal(str)
+
+
+class _DownloadWorker(QtCore.QRunnable):
+    """#50: ดาวน์โหลด YouTube ใน background thread.
+
+    บั๊ก #27: PySide6 6.12 — QRunnable ไม่มี Signal ที่ใช้ได้ → รายงานผลผ่าน
+    bridge QObject (_DownloadBridge) ซึ่ง emit จาก thread ไหนก็ได้อย่างปลอดภัย.
+    """
+
+    def __init__(self, url: str, dest_dir: Path, ffmpeg_path: str,
+                 with_video: bool, bridge: _DownloadBridge):
+        super().__init__()
+        self.url = url
+        self.dest_dir = dest_dir
+        self.ffmpeg_path = ffmpeg_path
+        self.with_video = with_video
+        self._bridge = bridge
+        self._cancel = False
+        self._finished = threading.Event()
+
+    def cancel(self):
+        self._cancel = True
+
+    def wait_finished(self, timeout: float | None = None) -> bool:
+        return self._finished.wait(timeout)
+
+    def run(self):  # noqa: D102 — QRunnable entry
+        from ..media.youtube import download_youtube
+
+        try:
+            path = download_youtube(
+                self.url, self.dest_dir, ffmpeg_path=self.ffmpeg_path,
+                with_video=self.with_video,
+                progress_cb=lambda stage, frac: self._bridge.progress.emit(stage, frac),
+                cancel_cb=lambda: self._cancel,
+            )
+            self._bridge.done.emit(str(path))
+        except AppError as e:
+            self._bridge.fail.emit(_err_text(e))
+        except Exception as e:  # defensive: never kill the thread pool
+            self._bridge.fail.emit(f"เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ: {e}"[:600])
+        finally:
+            self._finished.set()
 
 
 class ImportPage(QtWidgets.QWidget):
@@ -33,6 +96,40 @@ class ImportPage(QtWidgets.QWidget):
         hint.setWordWrap(True)
         lay.addWidget(h)
         lay.addWidget(hint)
+
+        # --- #50: แถวลิงก์ YouTube (ดาวน์โหลด → เข้า pending → เพิ่มเข้า Queue) ---
+        ytl = QtWidgets.QHBoxLayout()
+        self.yt_url = QtWidgets.QLineEdit()
+        self.yt_url.setPlaceholderText("วางลิงก์ YouTube เช่น https://www.youtube.com/watch?v=...")
+        self.chk_with_video = QtWidgets.QCheckBox("รวมวิดีโอ (mp4)")
+        self.chk_with_video.setToolTip("ดาวน์โหลดพร้อมวิดีโอ — ใช้เมื่อเปิด Vision วิเคราะห์ภาพ")
+        self.btn_dl = QtWidgets.QPushButton("ดาวน์โหลด")
+        self.btn_dl.setObjectName("primary")
+        self.btn_dl.clicked.connect(self._start_download)
+        self.btn_dl_cancel = QtWidgets.QPushButton("ยกเลิก")
+        self.btn_dl_cancel.setToolTip("ยกเลิกการดาวน์โหลดที่กำลังรัน")
+        self.btn_dl_cancel.setEnabled(False)
+        self.btn_dl_cancel.clicked.connect(self._cancel_download)
+        ytl.addWidget(self.yt_url, 1)
+        ytl.addWidget(self.chk_with_video)
+        ytl.addWidget(self.btn_dl)
+        ytl.addWidget(self.btn_dl_cancel)
+        lay.addLayout(ytl)
+        self.dl_bar = QtWidgets.QProgressBar()
+        self.dl_bar.setTextVisible(False)
+        self.dl_bar.setRange(0, 100)
+        self.dl_bar.hide()
+        self.dl_status = QtWidgets.QLabel("")
+        self.dl_status.setObjectName("hint")
+        self.dl_status.hide()
+        tos = QtWidgets.QLabel(
+            "หมายเหตุ: การดาวน์โหลดคลิปจาก YouTube อาจขัดเงื่อนไขการใช้งานของแพลตฟอร์ม — "
+            "ใช้เพื่อการศึกษาส่วนตัวเท่านั้น")
+        tos.setObjectName("hint")
+        tos.setWordWrap(True)
+        lay.addWidget(self.dl_bar)
+        lay.addWidget(self.dl_status)
+        lay.addWidget(tos)
 
         row = QtWidgets.QHBoxLayout()
         self.files_label = QtWidgets.QLabel("ยังไม่ได้เลือกไฟล์")
@@ -59,6 +156,8 @@ class ImportPage(QtWidgets.QWidget):
         lay.addLayout(opt)
 
         self.pending: list[Path] = []
+        self._dl_worker: _DownloadWorker | None = None
+        self._dl_bridge: _DownloadBridge | None = None
         btn_enqueue = QtWidgets.QPushButton("เพิ่มเข้า Queue")
         btn_enqueue.setObjectName("primary")
         btn_enqueue.setMinimumWidth(180)
@@ -91,6 +190,73 @@ class ImportPage(QtWidgets.QWidget):
             self.cfg.output_dir = d
             self.cfg.save()
             self.out_label.setText(f"Output: {d}")
+
+    # --- #50: ดาวน์โหลด YouTube ---
+    def _start_download(self):
+        url = self.yt_url.text().strip()
+        if not url:
+            QtWidgets.QMessageBox.information(self, "ดาวน์โหลด YouTube", "ยังไม่ได้วางลิงก์ YouTube")
+            return
+        try:
+            clean = validate_youtube_url(url)
+        except VideoInvalid as e:
+            QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", _err_text(e))
+            return
+        try:
+            ff, _ = self.cfg.resolved_ffmpeg()
+        except AppError as e:
+            QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", _err_text(e))
+            return
+        dest = default_download_dir(self.cfg.output_dir)
+        bridge = _DownloadBridge()
+        bridge.progress.connect(self._on_dl_progress)
+        bridge.done.connect(self._on_dl_done)
+        bridge.fail.connect(self._on_dl_fail)
+        worker = _DownloadWorker(clean, dest, ff, self.chk_with_video.isChecked(), bridge)
+        self._dl_bridge = bridge
+        self._dl_worker = worker
+        # ล็อกปุ่มระหว่างรัน (UX rule:ปุ่ม active ค้างไม่ได้ — ผู้ใช้ 2026-12-14)
+        self.yt_url.setEnabled(False)
+        self.chk_with_video.setEnabled(False)
+        self.btn_dl.setEnabled(False)
+        self.btn_dl_cancel.setEnabled(True)
+        self.dl_bar.setValue(0)
+        self.dl_bar.show()
+        self.dl_status.setText("เริ่มดาวน์โหลด…")
+        self.dl_status.show()
+        QtCore.QThreadPool.globalInstance().start(worker)
+
+    def _cancel_download(self):
+        if self._dl_worker is not None:
+            self._dl_worker.cancel()
+            self.dl_status.setText("กำลังยกเลิก…")
+
+    def _on_dl_progress(self, stage: str, frac: float):
+        self.dl_bar.setValue(int(max(0.0, min(1.0, frac)) * 100))
+        self.dl_status.setText(stage)
+
+    def _on_dl_done(self, path_str: str):
+        p = Path(path_str)
+        if p.exists() and p not in self.pending:
+            self.pending.append(p)
+            self.files_label.setText(f"ดาวน์โหลดแล้ว: {p.name} — กด 'เพิ่มเข้า Queue' เพื่อเริ่มทำงาน")
+        else:
+            self.files_label.setText(f"ดาวน์โหลดแล้ว: {p.name}")
+        self._dl_reset()
+
+    def _on_dl_fail(self, text: str):
+        self._dl_reset()
+        QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", text)
+
+    def _dl_reset(self):
+        self.yt_url.setEnabled(True)
+        self.chk_with_video.setEnabled(True)
+        self.btn_dl.setEnabled(True)
+        self.btn_dl_cancel.setEnabled(False)
+        self.dl_bar.hide()
+        self.dl_status.hide()
+        self._dl_worker = None
+        self._dl_bridge = None
 
     # --- A3: drag-and-drop (ไฟล์วิดีโอ/เสียง หรือโฟลเดอร์) ---
     def dragEnterEvent(self, event):

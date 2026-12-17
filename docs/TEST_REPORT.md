@@ -390,6 +390,24 @@ Probe `probe47_ship.py` เรียก `Recorder.run` ของโค้ดจ�
 
 หมายเหตุ: การบันทึกเป็น .mp4 แทนการขยายรายการไฟล์ถูกปฏิเสธด้วยเหตุผลด้านคุณภาพ (re-encode AAC แบบ lossy + pipeline decode กลับเป็น 16kHz PCM เสมอ = work ซ้ำซ้อน) — ดู TASK_STATUS #49
 
+## 5o. หลักฐาน: ฟีเจอร์ #50 — ลิงก์ YouTube → ดาวน์โหลดจริง → probe ผ่าน (2026-12-17)
+
+บริบท: ผู้ใช้ขอ "ใส่ link youtube แล้วแปลงเป็น markdown"; engine ใหม่ `app/media/youtube.py` (yt-dlp + ffmpeg ที่ bundle) + แถบลิงก์บนหน้า Import + CLI `--url`; หลักฐานการทดสอบ:
+
+| รายการ | ผล | หลักฐาน |
+|---|---|---|
+| URL allowlist —YouTube จริง 9 เคส (watch/youtu.be/music/m/schemeless/whitespace) | **PASS** | `tests/unit/test_feature50_youtube.py` |
+| URL allowlist —host ปลอม 10 เคส (`youtube.com.evil.com`, `youtube.com@evil.com`, `youtu.beX`, `javascript:`, `ftp:` ฯลฯ) | **PASS** | ปฏิเสธทุกเคสด้วย `VideoInvalid`; allowlist เป็น closed set (ล็อกในเทสต์) |
+| ดาวน์โหลด**จริงกับเน็ต** (คลิปสาธารณะ "Me at the zoo", 19 วิ) | **PASS** | `Me at the zoo [jNQXAC9IVRw].webm` = 0.25 MB (bestaudio ไม่ re-encode) + progress hook รายงาน %/ความเร็ว/ETA ครบ |
+| ไฟล์ดาวน์โหลดผ่าน `probe_video` (entry ของ pipeline) | **PASS** | `has_audio=True`, `audio_codec=opus`, duration 19.0 วิ, audio-only (video_codec="") |
+| opts ที่ส่ง yt-dlp (audio default / video merge mp4 / ffmpeg_location = โฟลเดอร์ / noplaylist / outtmpl `ชื่อ [id].ext`) | **PASS** | spy ผ่าน fake `yt_dlp` module — suite ไม่ต่อเน็ต |
+| cancel + error map ไทย (private/unavailable/region/age/membership/unsupported) | **PASS** | `YoutubeDownloadError` E_YT_DOWNLOAD + ข้อความไทยทุกเคส |
+| UI ImportPage (widget/ล็อกปุ่ม/done→pending/fail→warning) + worker bridge (แพทเทิร์น #27/#31) | **PASS** | เทสต์ offscreen + worker run ตรง |
+| CLI `--url` ลิงก์ไม่ถูกต้อง → rc=1 (ก่อนแตะเครือข่าย) | **PASS** | validate ก่อน download เสมอ |
+| suite ทั้งก้อน | **PASS** | **510 passed + 4 skipped (514 collected)** — จาก 460 ของ #49 (+50) |
+
+ข้อจำกัด v1 (ระบุใน MANUAL §2a): คลิป login/age-restricted/membership ไม่รองรับ (ไม่มี cookies), playlist ดึงคลิปเดียว (`noplaylist`), yt-dlp ถูก pin ตอน build — เมื่อ YouTube เปลี่ยนระบบต้อง ship เวอร์ชันใหม่พร้อม yt-dlp ที่อัปเดตแล้ว
+
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน

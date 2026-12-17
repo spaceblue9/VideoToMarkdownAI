@@ -18,6 +18,7 @@ dependencies = [
     "faster-whisper>=1.0",
     "PySide6-Essentials>=6.6",
     "pyaudiowpatch>=0.2.12",  # Round 3: WASAPI loopback capture (Windows)
+    "yt-dlp>=2026.1",         # #50: ดาวน์โหลด YouTube → pipeline เดิม
 ]
 
 [project.optional-dependencies]

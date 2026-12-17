@@ -34,6 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--open-url", metavar="URI", help="process videomd:// deep link")
     parser.add_argument("--cli", nargs="*", metavar="MEDIA",
                         help="headless: process media files (mp4/wav/mp3/...)")
+    parser.add_argument("--url", nargs="*", metavar="YOUTUBE_URL",
+                        help="headless: download YouTube link(s) then process (feature #50)")
+    parser.add_argument("--with-video", action="store_true",
+                        help="download with video stream (mp4) for --url (vision analysis)")
     parser.add_argument("--output-dir", help="output folder for --cli")
     parser.add_argument("--register-protocol", action="store_true", help="register videomd:// handler")
     parser.add_argument("--unregister-protocol", action="store_true")
@@ -75,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
 
         return open_url_main(["--open-url", args.open_url])
 
-    if args.cli is not None:
+    if args.cli is not None or args.url:
         return _run_cli(args, log)
 
     return _run_gui(log)
@@ -97,6 +101,7 @@ def _run_selftest() -> int:
         ("jinja2", None), ("yaml", None), ("httpx", None), ("keyring", None),
         ("PySide6.QtWidgets", None), ("faster_whisper", None), ("ctranslate2", None),
         ("pyaudiowpatch", None),  # Round 3: Record page (WASAPI loopback)
+        ("yt_dlp", None),         # #50: ดาวน์โหลด YouTube
     ]
     for name, _ in checks:
         try:
@@ -159,7 +164,25 @@ def _run_cli(args, log) -> int:
     else:
         provider = create_provider(cfg.provider)
     rc = 0
-    for f in args.cli or []:
+    media_files: list[str] = list(args.cli or [])
+    # #50: --url → ดาวน์โหลด YouTube ก่อนแล้วจึงรัน pipeline (headless)
+    if args.url:
+        from .media.youtube import default_download_dir, download_youtube
+
+        try:
+            ff, _ = cfg.resolved_ffmpeg()
+        except AppError as e:
+            print(f"FAIL: [{e.code}] {e.user_message_th}", file=sys.stderr)
+            return 1
+        dest = default_download_dir(cfg.output_dir)
+        for u in args.url:
+            try:
+                media_files.append(str(download_youtube(u, dest, ffmpeg_path=ff,
+                                                        with_video=args.with_video)))
+            except AppError as e:
+                print(f"FAIL {u}: [{e.code}] {e.user_message_th} {e.detail}", file=sys.stderr)
+                rc = 1
+    for f in media_files:
         try:
             result = run_pipeline(video_path=f, cfg=cfg, db=db, provider=provider)
             print(f"OK {result.output_md}")
