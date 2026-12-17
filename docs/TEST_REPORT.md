@@ -408,6 +408,8 @@ Probe `probe47_ship.py` เรียก `Recorder.run` ของโค้ดจ�
 
 ข้อจำกัด v1 (ระบุใน MANUAL §2a): คลิป login/age-restricted/membership ไม่รองรับ (ไม่มี cookies), playlist ดึงคลิปเดียว (`noplaylist`), yt-dlp ถูก pin ตอน build — เมื่อ YouTube เปลี่ยนระบบต้อง ship เวอร์ชันใหม่พร้อม yt-dlp ที่อัปเดตแล้ว
 
+**ปิด 2026-12-17**: ผู้ใช้ manual ใช้งานจริงและยืนยัน ("ครับ ได้แล้วครับ") — รวมถึงสอบถามแล้วเข้าใจว่า "รวมวิดีโอ (mp4)" เป็นตัวเลือกเฉพาะเมื่อใช้ Vision (ไม่ติ๊กสำหรับการถอด/สรุปเนื้อหาปกติ)
+
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน
