@@ -128,6 +128,7 @@ class WhisperEngine:
         progress_callback=None,
         cancel_check=None,
         initial_prompt: str = "",
+        vad: bool | None = None,
     ) -> Transcript:
         model = self.load()
         opts = self.options
@@ -136,11 +137,14 @@ class WhisperEngine:
             # Round 4.1: context สลับจากหน้าต่างก่อนหน้า (Record realtime) —
             # ช่วยประโยคถูกตัดกลางขอบหน้าต่าง + ลดภาษาสลับตอน auto-detect
             kwargs["initial_prompt"] = initial_prompt[:400]
+        # บั๊ก #47 B: override VAD รายครั้งได้ (full-pass retry โดยไม่แตะ
+        # options ที่อาจถูกใช้ร่วม — None = ใช้ตาม config)
+        vad_filter = opts.vad if vad is None else vad
         try:
             segments_iter, info = model.transcribe(
                 str(audio_path),
                 language=opts.language or None,
-                vad_filter=opts.vad,
+                vad_filter=vad_filter,
                 beam_size=opts.beam_size,
                 **kwargs,
             )

@@ -1257,6 +1257,196 @@ def test_full_pass_result_updates_gui_state(qapp, monkeypatch):
     assert "clean full" in text and "old" not in text
 
 
+def test_bug47_full_pass_retries_without_vad_when_gate_keeps_nothing(qapp, monkeypatch):
+    """บั๊ก #47 B: ผ่าน gate แล้วไม่เหลือท่อน + ไฟล์ >20s + เปิด VAD → ถอดซ้ำ
+    โดย vad=False — หลักฐาน: ไฟล์อัดโดน silence padding (บั๊ก capture) → VAD
+    ลบ ~92% → 12 ท่อนที่รอดมี nsp=0.63 > gate 0.60 → ฉบับว่างทั้งที่ไฟล์มีเสียงพูด."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    calls: list = []
+
+    class VadVictimEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+            calls.append(vad)
+            if vad is None:
+                # ตาม config (VAD on): ท่อนเดียวที่รอดมี nsp เกิน gate
+                return SimpleNamespace(
+                    language="th", language_probability=0.79,
+                    segments=[SimpleNamespace(
+                        start=0.0, end=4.0,
+                        text="โปรเจ็คใหญ่ๆที่เราเห็นกันทุกวันเนี้ย",
+                        avg_logprob=-0.66, no_speech_prob=0.63,
+                        compression_ratio=1.3)])
+            # retry vad=False: ได้ท่อนสะอาดผ่าน gate
+            return SimpleNamespace(
+                language="th", language_probability=0.90,
+                segments=[SimpleNamespace(
+                    start=1.0, end=5.0, text="ท่อนสะอาดจากการถอดแบบไม่ผ่าน VAD",
+                    avg_logprob=-0.35, no_speech_prob=0.08,
+                    compression_ratio=1.1)])
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._stt_engine = VadVictimEngine(SimpleNamespace(vad=True, language=""))
+
+    results: list = []
+    statuses: list[str] = []
+    page._bridge.fullpass_result.connect(results.append)
+    page._bridge.fullpass_status.connect(statuses.append)
+    page._run_full_pass(Path("rec.wav"), 60.0)
+
+    assert calls == [None, False]              # ครั้งแรกตาม config, retry ปิด VAD
+    assert len(results) == 1
+    out_segs, dur, _trans = results[0]
+    assert dur == 60.0
+    assert out_segs == [(1.0, 5.0, "ท่อนสะอาดจากการถอดแบบไม่ผ่าน VAD")]
+    assert any("VAD" in s for s in statuses)   # ผู้ใช้เห็นสถานะระหว่าง retry
+
+
+def test_bug47_no_vad_retry_for_short_file(qapp, monkeypatch):
+    """บั๊ก #47 B: ไฟล์สั้น (< 20s) ที่ถอดได้ 0 ท่อน = อาจเงียบจริง —
+    ไม่ retry (เคสทดสอบ/คลิปสั้นไม่ต้องเสียเวลาสองเท่า)."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    calls: list = []
+
+    class EmptyEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+            calls.append(vad)
+            return SimpleNamespace(language="th", language_probability=0.5,
+                                   segments=[])
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._stt_engine = EmptyEngine(SimpleNamespace(vad=True, language=""))
+
+    results: list = []
+    page._bridge.fullpass_result.connect(results.append)
+    page._run_full_pass(Path("rec.wav"), 10.0)
+
+    assert calls == [None]                     # ไม่ retry
+    assert results and results[0][0] == []     # ฉบับว่างส่งตามเดิม (GUI แสดง placeholder)
+
+
+def test_bug47_no_vad_retry_when_vad_already_off(qapp, monkeypatch):
+    """บั๊ก #47 B: config ปิด VAD อยู่แล้ว — 0 ท่อนคือความจริงของไฟล์,
+    ไม่ retry ซ้ำสิ่งที่รันไปแล้ว."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    calls: list = []
+
+    class EmptyNoVadEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+            calls.append(vad)
+            return SimpleNamespace(language="th", language_probability=0.5,
+                                   segments=[])
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._stt_engine = EmptyNoVadEngine(SimpleNamespace(vad=False, language=""))
+
+    results: list = []
+    page._bridge.fullpass_result.connect(results.append)
+    page._run_full_pass(Path("rec.wav"), 60.0)
+
+    assert calls == [None]
+
+
+def test_bug47_vad_retry_failure_keeps_first_result(qapp, monkeypatch):
+    """บั๊ก #47 B: retry ล้มเหลว (exception) — ไม่ทับผล pass แรก:
+    ยัง emit fullpass_result (ฉบับว่างตามจริง) ไม่ใช่ fullpass_error."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    calls: list = []
+
+    class RetryFailsEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+            calls.append(vad)
+            if vad is None:
+                return SimpleNamespace(language="th", language_probability=0.5,
+                                       segments=[])
+            raise RuntimeError("retry boom")
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._stt_engine = RetryFailsEngine(SimpleNamespace(vad=True, language=""))
+
+    errs: list[str] = []
+    results: list = []
+    page._bridge.fullpass_error.connect(errs.append)
+    page._bridge.fullpass_result.connect(results.append)
+    page._run_full_pass(Path("rec.wav"), 60.0)
+
+    assert calls == [None, False]
+    assert errs == []                          # pass แรกสำเร็จ — ไม่ใช่ error ทั้งเซสชัน
+    assert len(results) == 1 and results[0][0] == []
+
+
+def test_bug47_full_pass_logs_outcome(qapp, monkeypatch, caplog):
+    """บั๊ก #47 C: ผล full-pass ต้องมองเห็นใน app.log (เดิม loggers ของแอป
+    เงียบทั้งเส้น full-pass → วินิจฉัยยาก): ภาษา+vote, จำนวน raw segment,
+    สถิติ gate และเส้นทาง retry."""
+    import logging
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    segs = [SimpleNamespace(start=0.0, end=4.0,
+                            text="ท่อนไทยผ่านเกณฑ์ทั้งหมด",
+                            avg_logprob=-0.3, no_speech_prob=0.05,
+                            compression_ratio=1.1)]
+
+    class QuietEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def detect_language_votes(self, path):
+            return [("th", 0.90), ("th", 0.85)]
+
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+            return SimpleNamespace(language="th", language_probability=0.9,
+                                   segments=segs)
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._stt_engine = QuietEngine(SimpleNamespace(vad=True, language=""))
+    caplog.set_level(logging.INFO, logger="app.ui.record_page")
+
+    page._run_full_pass(Path("rec.wav"), 42.0)
+
+    text = caplog.text
+    assert "full-pass start" in text
+    assert "language vote" in text and "'th'" in text
+    assert "transcribe(vad=True)" in text
+    assert "kept=1" in text
+    assert "full-pass done" in text
+
+
 def test_full_pass_translate_stops_on_non_transient(qapp, monkeypatch):
     """bug #45 A: แปลฉบับเต็ม — auth error = หยุดทันที + รายงานครั้งเดียว
     (กติกาเดียวกับ _run_translation; ไม่มี fallback ข้าม provider)."""

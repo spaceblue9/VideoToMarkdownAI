@@ -29,6 +29,7 @@ Architecture (หลักฐาน spike 2026-12-15 + บั๊ก #31):
 """
 from __future__ import annotations
 
+import logging
 import queue
 import tempfile
 import threading
@@ -45,6 +46,12 @@ from ..translation.service import (
     LANG_CHOICE_TH,
     translation_availability,
 )
+
+log = logging.getLogger(__name__)
+
+#: บั๊ก #47 B: ความยาวไฟล์ต่ำสุด (วินาที) ที่จึง retry full-pass โดยปิด VAD —
+#: ไฟล์สั้นที่เงียบจริงไม่ควรเสียเวลาถอดซ้ำใน pass ที่สอง
+FULL_PASS_VAD_FALLBACK_MIN_SECONDS = 20.0
 
 
 def rolling_context(texts: list[str], max_chars: int = 200) -> str:
@@ -696,6 +703,10 @@ class RecordPage(QtWidgets.QWidget):
                                    name="videomd-stt", daemon=True)
             stt.start()
             duration = rec.run()  # บล็อกจน stop_event (sentinel ออกใน finally ของ run)
+            # บั๊ก #47 C: diagnostics — ความยาวไฟล์ vs เวลา wall (ratio >> 1 = อัดเสีย)
+            wall = time.time() - self._start_time
+            log.info("record capture finished: wall=%.1fs file=%.1fs ratio=%.3f",
+                     wall, duration, (duration / wall) if wall > 0 else 0.0)
             self._stt_stop.set()
             stt.join(timeout=300)
             self._recorded_duration = duration
@@ -818,6 +829,8 @@ class RecordPage(QtWidgets.QWidget):
             "กำลังสรุปฉบับเต็ม: ถอดเสียงทั้งเซสชันใน pass เดียว "
             "(ใช้เวลาระดับเดียวกับตอนอัด — ข้อความจะเปลี่ยนเป็นฉบับสะอาดเมื่อเสร็จ)")
         cfg_lang = (self.cfg.stt_language or "").strip().lower()
+        log.info("full-pass start: file=%s duration=%.1fs cfg_lang=%r",
+                 wav_path, duration, cfg_lang)
         engine = self._stt_engine
         if engine is None:
             try:
@@ -829,6 +842,7 @@ class RecordPage(QtWidgets.QWidget):
                     vad=self.cfg.stt_vad,
                 ))
             except Exception as e:
+                log.error("full-pass: สร้าง engine STT ไม่ได้: %s", e)
                 self._bridge.fullpass_error.emit(f"สร้าง engine STT ไม่ได้: {e}")
                 return
         # บั๊ก #46 C: โหมด auto ไม่สืบทอด language lock จาก realtime —
@@ -844,6 +858,8 @@ class RecordPage(QtWidgets.QWidget):
             except Exception:
                 votes = []
             effective_language = pick_language_vote(votes)
+            log.info("full-pass language vote: votes=%r -> %r",
+                     votes, effective_language or "(auto)")
             if not effective_language:
                 self._bridge.fullpass_status.emit(
                     "ไม่พอสันนิษฐานภาษาได้แบบมั่นใจ — ฉบับเต็มอาจปนภาษา; "
@@ -853,13 +869,56 @@ class RecordPage(QtWidgets.QWidget):
             # รีเซ็ต lock ที่ค้างจาก realtime (บั๊ก #46 C) — ใช้ภาษาที่
             # สันนิษฐานจากทั้งไฟล์; "" = ปล่อย engine auto-detect ตามเดิม
             opts.language = effective_language
+        vad_enabled = bool(getattr(opts, "vad", False))
         try:
             t = engine.transcribe(wav_path, video_id="record-full",
                                   duration_seconds=duration)
         except Exception as e:
+            log.exception("full-pass: transcribe ล้มเหลว: %s", wav_path)
             self._bridge.fullpass_error.emit(str(e))
             return
-        gate = SegmentGate(language=effective_language)
+        log.info("full-pass transcribe(vad=%s): %d raw segments, language=%s prob=%s",
+                 vad_enabled, len(t.segments), getattr(t, "language", ""),
+                 getattr(t, "language_probability", None))
+        segs, gate = self._gate_full_pass_segments(t, effective_language)
+        # บั๊ก #47 B: ตาข่ายปลอดภัย VAD — หลักฐาน: ไฟล์อัดโดน silence padding
+        # ~52% (บั๊ก capture) → VAD ลบ ~92% → 12 ท่อนที่รอดมี nsp=0.63 > gate
+        # 0.60 → 0 ท่อน → transcript ว่างเปล่าทั้งที่ไฟล์มีเสียงพูด; ถ้าผ่าน
+        # gate แล้วไม่เหลือท่อนเลย + ไฟล์ยาวพอ + เปิด VAD อยู่ → ถอดซ้ำโดย
+        # ปิด VAD (ผ่าน gate/guard ชุดเดิม) — ไม่ให้เกิดฉบับว่างจากสาเหตุนี้
+        if (not segs and vad_enabled
+                and duration >= FULL_PASS_VAD_FALLBACK_MIN_SECONDS):
+            self._bridge.fullpass_status.emit(
+                "VAD อาจลบเสียงทั้งไฟล์ — กำลังถอดซ้ำแบบไม่ผ่าน VAD…")
+            log.warning("full-pass: 0 segments after gate (duration=%.1fs, "
+                        "vad=True) -> retry ด้วย vad=False", duration)
+            try:
+                t2 = engine.transcribe(wav_path, video_id="record-full",
+                                       duration_seconds=duration, vad=False)
+                log.info("full-pass retry(vad=False): %d raw segments",
+                         len(t2.segments))
+                segs, gate = self._gate_full_pass_segments(t2, effective_language)
+            except Exception as e:
+                # pass แรกสำเร็จ (แค่ว่าง) — retry ล้มเหลวไม่ทับผลแรก;
+                # ผู้ใช้ยังเห็นฉบับ realtime/ว่างตามเดิม + มี log ให้วินิจฉัย
+                log.exception("full-pass: retry vad=False ล้มเหลว: %s", e)
+        log.info("full-pass gate: kept=%d dropped(unclear=%d foreign=%d repetitive=%d)",
+                 len(segs), gate.dropped_unclear, gate.dropped_foreign,
+                 gate.dropped_repetitive)
+        translations: dict[tuple[float, float], str] = {}
+        if self._translate_enabled:
+            translations = self._full_pass_translate(segs)
+        log.info("full-pass done: %d segments, translate=%s",
+                 len(segs), bool(translations))
+        self._bridge.fullpass_result.emit((segs, duration, translations))
+
+    @staticmethod
+    def _gate_full_pass_segments(t, language: str):
+        """บั๊ก #43/#44/#46: gate + guard ชุดเดียวกับ realtime (pure filtering).
+
+        คืน (segs, gate) — gate เผื่อสถิติ dropped ไว้ให้ log ใช้วินิจฉัย
+        """
+        gate = SegmentGate(language=language)
         guard = RepeatGuard()
         segs: list[tuple[float, float, str]] = []
         for seg in t.segments:
@@ -872,10 +931,7 @@ class RecordPage(QtWidgets.QWidget):
             if not guard.accept(seg.text):
                 continue
             segs.append((seg.start, seg.end, seg.text))
-        translations: dict[tuple[float, float], str] = {}
-        if self._translate_enabled:
-            translations = self._full_pass_translate(segs)
-        self._bridge.fullpass_result.emit((segs, duration, translations))
+        return segs, gate
 
     def _full_pass_translate(self,
                              segs: list[tuple[float, float, str]]
