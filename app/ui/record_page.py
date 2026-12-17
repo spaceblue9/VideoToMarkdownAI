@@ -208,8 +208,10 @@ def repeated_unit(text: str, min_unit: int = 3) -> bool:
 class SegmentGate:
     """บั๊ก #43: gate คุณภาพข้อความเป็นท่อน + ล็อกภาษาทั้งเซสชัน (pure + stateful).
 
-    - **language lock**: โหมด auto — ล็อกภาษาจากหน้าต่างแรกที่ผ่าน confidence
-      (มี segment ที่ไม่ใช่เงียบ/เพลง) แล้วส่งไปบังคับ engine หน้าต่อๆ ไป
+    - **language lock**: โหมด auto — บั๊ก #46 B เปลี่ยนจาก "ล็อกทันทีที่หน้าต่าง
+      แรกที่ speech-like" เป็น **consensus**: ภาษาที่ต้องมีหน้าต่างเสียงตรงกัน
+      ≥ consensus_votes หน้าต่าง (ดู observe_language) — หน้าต่างเพลงที่ detect
+      กระจัดกระจายจะล็อกไม่ได้, เสียงจริงที่ language สอดคล้องจะล็อกเร็ว
       → Whisper ไม่ detect ภาษาแยกต่อหน้าต่างอีก (จีน/อังกฤษปนไทยหมดไป)
     - **confidence gate**: ตัด segment ที่ no_speech_prob > max_no_speech หรือ
       avg_logprob < min_logprob (เพลง/เสียงไม่ชัด — hallucination มักอยู่ที่นี่)
@@ -220,7 +222,9 @@ class SegmentGate:
 
     def __init__(self, language: str = "", *, max_no_speech: float = 0.60,
                  min_logprob: float = -1.30, foreign_ratio: float = 0.5,
-                 min_alpha: int = 2, max_compression: float = 2.6):
+                 min_alpha: int = 2, max_compression: float = 2.6,
+                 min_lock_prob: float = 0.35, strong_prob: float = 0.50,
+                 consensus_votes: int = 2):
         self.locked_language = language      # จาก config ถ้าผู้ใช้ระบุไว้
         self.lock_source = "config" if language else ""  # config | auto | ""
         self._max_no_speech = max_no_speech
@@ -231,6 +235,14 @@ class SegmentGate:
         # จูนจากผลวัดจริง (region probe 2026-12-15): บรรยายไทยจริง compr สูงสุด
         # 2.39 -> ตั้ง 2.6 (ไม่ตัดของจริง, จับ loop หนักซึ่งมัก > 2.7; upstream FW ใช้ 2.4)
         self._max_compression = max_compression
+        # บั๊ก #46 B: พารามิเตอร์ consensus lock — จูนจาก probe หน้าต่าง 5 วิ
+        # 96 หน้าต่างของไฟล์ปัญหา (record_20261217_082809.wav, 2026-12-17):
+        # hallucination เพลง = es 0.27 (ใต้ floor) + detect กระจาย; เสียงไทยจริง =
+        # th 0.72-0.95 สอดคล้องกัน → ล็อกที่ ~60 วิของไฟล์นั้น
+        self._min_lock_prob = min_lock_prob
+        self._strong_prob = strong_prob
+        self._consensus_votes = consensus_votes
+        self._lang_votes: dict[str, int] = {}
         self.dropped_unclear = 0
         self.dropped_foreign = 0
         self.dropped_repetitive = 0
@@ -248,17 +260,38 @@ class SegmentGate:
         too_unconfident = avg_logprob is not None and avg_logprob < self._min_logprob
         return not (too_silent or too_unconfident)
 
-    def observe_language(self, language: str, segments) -> bool:
-        """ล็อกภาษาจากหน้าต่างแรกที่มี segment speech-like — True = เพิ่งล็อก.
+    def observe_language(self, language: str, segments,
+                         probability: float | None = None) -> bool:
+        """บั๊ก #46 B: consensus lock — ต้อง ≥ consensus_votes หน้าต่างเสียงตรงกัน.
 
-        หน้าต่างเงียบ/เพลง (ไม่ผ่าน confidence เลย) ไม่ล็อก — กัน detect ผิด
-        จากเสียงดนตรีแล้วล็อกภาษาผิดทั้งเซสชัน
+        กฎเดิม (#43) ล็อกทันทีที่หน้าต่างแรกที่มี segment speech-like — หลักฐานปัญหา
+        (เซสชัน 2026-12-17 08:19): หน้าต่าง 5 วิแรกเป็นเพลง → Whisper hallucinate
+        'es' ที่ probability 0.27 (segment ผ่าน confidence gate nsp/lp) → ล็อก
+        สเปนทั้งเซสชัน + full-pass ทั้งที่วิดีโอเป็นไทย; faster-whisper detect
+        ไม่ผ่าน threshold 0.5 จะ fallback คืนภาษา "น่าจะใช่ที่สุด" เสมอ (prob ต่ำ)
+        — เดิม engine ทิ้งความมั่นใจนี้ทิ้ง
+
+        หน้าต่างได้ 1 คะแนนเมื่อมี segment และ:
+        - probability เป็น None (engine ไม่รายงาน — fake/เทสต์): นับแบบเดิม
+        - หรือ probability >= min_lock_prob และ (มี segment speech-like
+          หรือ probability >= strong_prob) — hallucination เพลงที่ detect
+          กระจาย (te/jw/en/ko...) จะสะสมคะแนนไม่ทัน เสียงจริงที่ language
+          ตรงกันจะครบ consensus เร็ว
+
+        True = เพิ่งล็อก (เปลี่ยนภาษาที่ล็อกแล้วไม่ได้)
         """
-        if self.locked_language or not language:
+        if self.locked_language or not language or not segments:
             return False
-        if any(self.is_speech_like(getattr(s, "avg_logprob", None),
-                                   getattr(s, "no_speech_prob", None))
-               for s in segments):
+        if probability is not None:
+            if probability < self._min_lock_prob:
+                return False
+            speech_like = any(self.is_speech_like(getattr(s, "avg_logprob", None),
+                                                  getattr(s, "no_speech_prob", None))
+                              for s in segments)
+            if not (speech_like or probability >= self._strong_prob):
+                return False
+        self._lang_votes[language] = self._lang_votes.get(language, 0) + 1
+        if self._lang_votes[language] >= self._consensus_votes:
             self.locked_language = language
             self.lock_source = "auto"
             return True
@@ -307,7 +340,13 @@ def gate_info_text(gate: SegmentGate) -> str:
         label = "ล็อกตามการตั้งค่า" if gate.lock_source == "config" else "ล็อกทั้งเซสชัน"
         parts.append(f"ภาษา: {gate.locked_language} ({label})")
     elif gate.lock_source == "":
-        parts.append("กำลังระบุภาษาจากช่วงเสียงแรก (จะล็อกภาษาทั้งเซสชันเมื่อพบเสียงพูด)")
+        # บั๊ก #46 B: แสดงความคืบหน้า consensus (ผู้ใช้เห็นว่ากำลังนับคะแนนภาษา)
+        top = max(gate._lang_votes.items(), key=lambda kv: kv[1], default=None)
+        if top:
+            parts.append(f"กำลังยืนยันภาษา {top[0]} "
+                         f"({min(top[1], gate._consensus_votes)}/{gate._consensus_votes})")
+        else:
+            parts.append("กำลังระบุภาษาจากช่วงเสียงแรก (จะล็อกภาษาทั้งเซสชันเมื่อพบเสียงพูด)")
     total = (gate.dropped_unclear + gate.dropped_foreign
              + gate.dropped_repetitive)
     if total:
@@ -712,9 +751,10 @@ class RecordPage(QtWidgets.QWidget):
                                       initial_prompt=context)
             except Exception:
                 continue
-            # บั๊ก #43: language lock — หน้าต่างแรกที่ผ่าน confidence ล็อกภาษาทั้งเซสชัน
-            # (แก้อาการจีน/อังกฤษปนไทย: เดิม Whisper detect ภาษาแยกต่อหน้าต่าง 5 วิ)
-            if gate.observe_language(getattr(t, "language", "") or "", t.segments):
+            # บั๊ก #43/#46: language lock — consensus หลายหน้าต่าง (ไม่ล็อกจาก
+            # หน้าต่างเดียวเพราะเพลง hallucinate ภาษาผิดได้; ดู SegmentGate)
+            if gate.observe_language(getattr(t, "language", "") or "", t.segments,
+                                     getattr(t, "language_probability", None)):
                 opts = getattr(engine, "options", None)
                 if opts is not None and not opts.language:
                     opts.language = gate.locked_language
@@ -758,18 +798,26 @@ class RecordPage(QtWidgets.QWidget):
         ไฟล์ต้นฉบับได้ข้อความสะอาด — full pass แบบเดียวกับ Queue (ผู้ใช้ยืนยันว่า
         "ได้ใจความครบถ้วนกว่า") ให้ฉบับที่สะอาดกว่ามาแทนใน GUI + export
 
-        - ใช้ engine จาก thread STT ถ้ามี (โหลดแล้ว + language lock ค้าง);
-          ไม่มี (STT engine fail ตั้งแต่ต้น) → สร้างใหม่ด้วยภาษาที่ล็อก
+        - ใช้ engine จาก thread STT ถ้ามี (โหลดแล้ว — ประหยัดเวลาโหลดโมเดล);
+          ไม่มี (STT engine fail ตั้งแต่ต้น) → สร้างใหม่
+        - บั๊ก #46 C: ภาษาในโหมด auto = สันนิษฐานจากทั้งไฟล์ใหม่ทุกครั้ง
+          (detect_language หลาย slice + pick_language_vote) ไม่สืบทอด lock
+          realtime; ภาษาใน config = บังคับตามเดิม; vote ไม่ผ่านเกณฑ์ = auto + เตือน
         - ผ่าน SegmentGate + RepeatGuard ชุดเดียวกับ realtime (logic เดิมที่ test แล้ว)
         - เปิดแปล realtime ไว้ → แปลฉบับเต็มซ้ำด้วย (กติกา transient retry เดิม;
           ไม่มี fallback ข้าม provider — AC-10)
         - error → emit fullpass_error: GUI คงฉบับ realtime ไว้ (ไม่มีข้อมูลหาย)
         """
-        from ..transcription.whisper_engine import STTOptions, WhisperEngine
+        from ..transcription.whisper_engine import (
+            STTOptions,
+            WhisperEngine,
+            pick_language_vote,
+        )
 
         self._bridge.fullpass_status.emit(
             "กำลังสรุปฉบับเต็ม: ถอดเสียงทั้งเซสชันใน pass เดียว "
             "(ใช้เวลาระดับเดียวกับตอนอัด — ข้อความจะเปลี่ยนเป็นฉบับสะอาดเมื่อเสร็จ)")
+        cfg_lang = (self.cfg.stt_language or "").strip().lower()
         engine = self._stt_engine
         if engine is None:
             try:
@@ -777,19 +825,41 @@ class RecordPage(QtWidgets.QWidget):
                     model=self.cfg.stt_model,
                     device=self.cfg.stt_device,
                     compute_type=self.cfg.stt_compute_type,
-                    language=self._locked_language or self.cfg.stt_language,
+                    language=cfg_lang,
                     vad=self.cfg.stt_vad,
                 ))
             except Exception as e:
                 self._bridge.fullpass_error.emit(f"สร้าง engine STT ไม่ได้: {e}")
                 return
+        # บั๊ก #46 C: โหมด auto ไม่สืบทอด language lock จาก realtime —
+        # สันนิษฐานภาษาจากทั้งไฟล์ (detect หลาย slice + ลงคะแนน) เพราะ lock
+        # เก่าอาจมาจากเสียงเพลงช่วงต้น (หลักฐาน: เซสชัน 2026-12-17 08:19
+        # ล็อก 'es' ที่ prob 0.27 → ทั้งฉบับสเปน ทั้งที่วิดีโอไทย);
+        # ภาษาที่ผู้ใช้ระบุใน config = เคารพตามเดิม (ไม่ vote)
+        effective_language = cfg_lang
+        if not effective_language:
+            detector = getattr(engine, "detect_language_votes", None)
+            try:
+                votes = detector(wav_path) if callable(detector) else []
+            except Exception:
+                votes = []
+            effective_language = pick_language_vote(votes)
+            if not effective_language:
+                self._bridge.fullpass_status.emit(
+                    "ไม่พอสันนิษฐานภาษาได้แบบมั่นใจ — ฉบับเต็มอาจปนภาษา; "
+                    "ถ้าผลผิด ให้ตั้งภาษาใน Settings แล้วอัด/ถอดใหม่")
+        opts = getattr(engine, "options", None)
+        if opts is not None:
+            # รีเซ็ต lock ที่ค้างจาก realtime (บั๊ก #46 C) — ใช้ภาษาที่
+            # สันนิษฐานจากทั้งไฟล์; "" = ปล่อย engine auto-detect ตามเดิม
+            opts.language = effective_language
         try:
             t = engine.transcribe(wav_path, video_id="record-full",
                                   duration_seconds=duration)
         except Exception as e:
             self._bridge.fullpass_error.emit(str(e))
             return
-        gate = SegmentGate(language=self._locked_language)
+        gate = SegmentGate(language=effective_language)
         guard = RepeatGuard()
         segs: list[tuple[float, float, str]] = []
         for seg in t.segments:

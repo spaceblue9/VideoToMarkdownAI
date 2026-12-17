@@ -57,6 +57,42 @@ def available_stt_models() -> list[str]:
     return names
 
 
+def pick_language_vote(votes: list[tuple[str, float]], *,
+                       weak_votes: int = 2, weak_prob: float = 0.50,
+                       strong_prob: float = 0.75) -> str:
+    """บั๊ก #46 C: คัดภาษาจากเสียงโหวตหลาย slice ของไฟล์ทั้งไฟล์ (pure — test ได้).
+
+    เหตุผลที่มีฟังก์ชันนี้: faster-whisper detect ภาษาจาก ~30 วิแรกเท่านั้น —
+    วิดีโอที่มีเพลง/BGM ช่วงต้นจะ detect ผิด (evidence: record_20261217_082809.wav
+    detect 'te' 0.23 จากช่วงต้นที่เป็นเพลง แต่ช่วงท้ายเป็นไทย 0.90) จึงสุ่ม
+    detect หลายจุดแล้วลงคะแนนเสียง
+
+    เกณฑ์ชนะ (ค่าจูนจาก probe หน้าต่าง 5 วิ 96 หน้าต่างของไฟล์ปัญหา 2026-12-17):
+    - เสียงข้างมาก: ภาษาใด ≥ weak_votes คะแนน และ prob สูงสุดของภาษานั้น ≥ weak_prob
+    - หรือเสียงเดี่ยวแรง: ภาษาใด prob ≥ strong_prob แม้คะแนนน้อย (slice พูดจริงชนะ
+      slice เพลงที่โหวตกระจาย)
+    - ไม่ผ่านเกณฑ์ -> "" ( caller ให้ engine auto-detect ตามเดิม + เตือนผู้ใช้ )
+    """
+    counts: dict[str, int] = {}
+    best: dict[str, float] = {}
+    for lang, prob in votes:
+        if not lang:
+            continue
+        counts[lang] = counts.get(lang, 0) + 1
+        best[lang] = max(best.get(lang, 0.0), float(prob))
+    if not counts:
+        return ""
+    ranked = sorted(counts, key=lambda lang: (counts[lang], best[lang]),
+                    reverse=True)
+    top = ranked[0]
+    if counts[top] >= weak_votes and best[top] >= weak_prob:
+        return top
+    strong = [lang for lang in ranked if best[lang] >= strong_prob]
+    if strong:
+        return max(strong, key=lambda lang: best[lang])
+    return ""
+
+
 class WhisperEngine:
     """Lazy-loads faster-whisper. Not thread-safe: one engine per worker."""
 
@@ -132,12 +168,68 @@ class WhisperEngine:
                 last_progress = now
 
         language = info.language or opts.language or ""
+        # บั๊ก #46: เก็บความมั่นใจของการ detect ไว้ให้ gate ฝั่ง Record ใช้
+        # (force ภาษาแล้ว = 1.0; detect ไม่ผ่าน threshold = prob ต่ำ — faster-whisper
+        # fallback คืนภาษาที่ "น่าจะใช่ที่สุด" เสมอ จึงต้องดู prob คู่กับ language)
+        language_probability = getattr(info, "language_probability", None)
         t = Transcript(
             video_id=video_id,
             duration_seconds=duration_seconds,
             language=language,
             segments=segs,
+            language_probability=(float(language_probability)
+                                  if language_probability is not None else None),
         )
         if segs:
             t.validate()
         return t
+
+    def detect_language_votes(
+        self,
+        audio_path: str | Path,
+        *,
+        positions: tuple[float, ...] = (0.05, 0.35, 0.60, 0.85),
+        slice_seconds: float = 30.0,
+    ) -> list[tuple[str, float]]:
+        """บั๊ก #46 C: สุ่ม detect ภาษาหลายจุดของไฟล์เสียง -> [(lang, prob), ...].
+
+        - decode ไฟล์ครั้งเดียว (16kHz) แล้วตัด slice ยาว slice_seconds ที่ตำแหน่ง
+          positions (สัดส่วนของไฟล์) — ไฟล์สั้นกว่า slice ใช้ทั้งไฟล์ slice เดียว
+        - เปิด VAD ให้ slice ที่เป็นเพลง/เงียบล้วน abstain (ไม่โหวตภาษาเพี้ยน)
+        - slice ที่วิเคราะห์ไม่ได้ (exception/สั้นเกิน) = abstain เงียบๆ
+        - คืน [] ถ้าอ่านไฟล์ไม่ได้ — caller (full pass) จะ fallback เป็น auto + เตือน
+        """
+        model = self.load()
+        try:
+            from faster_whisper import decode_audio
+        except ImportError:  # pragma: no cover
+            return []
+        try:
+            # decode_audio คืน ndarray เดียว (sampling_rate ตามที่ขอ) — ไม่ใช่ tuple
+            audio = decode_audio(str(audio_path), sampling_rate=16000)
+        except Exception:
+            return []
+        n = len(audio)
+        if n == 0:
+            return []
+        chunk_len = max(int(slice_seconds * 16000), 1)
+        min_len = int(10 * 16000)  # ต่ำกว่า 10 วิ = เสียงน้อยเกิน ให้ abstain
+        votes: list[tuple[str, float]] = []
+        seen_starts: set[int] = set()
+        for frac in positions:
+            start = (min(int(frac * (n - chunk_len)), n - chunk_len)
+                     if n > chunk_len else 0)
+            if start in seen_starts:
+                continue
+            seen_starts.add(start)
+            chunk = audio[start:start + chunk_len]
+            if len(chunk) < min_len:
+                continue
+            try:
+                lang, prob, _probs = model.detect_language(
+                    audio=chunk, vad_filter=True)
+            except Exception:
+                continue  # slice นี้วิเคราะห์ไม่ได้ (VAD ไม่เจอเสียง/ไฟล์เสีย)
+            if lang and prob is not None:
+                votes.append((str(lang), float(prob)))
+        return votes

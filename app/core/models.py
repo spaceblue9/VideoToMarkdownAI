@@ -109,6 +109,10 @@ class Transcript:
     duration_seconds: float
     language: str
     segments: list[Segment] = field(default_factory=list)
+    # บั๊ก #46: ความมั่นใจของการ detect ภาษา (faster-whisper info.language_probability;
+    # เมื่อบังคับภาษาไว้ = 1.0) — ให้ gate ฝั่ง Record ใช้ตัดสินใจล็อกภาษา;
+    # ไม่ serialize ใน sidecar (schema v1 คงที่) และ default None = engine ไม่รายงาน
+    language_probability: float | None = None
 
     def to_dict(self) -> dict:
         return {

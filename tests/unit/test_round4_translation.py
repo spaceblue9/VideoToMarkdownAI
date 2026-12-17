@@ -374,7 +374,8 @@ def test_segment_gate_script_gate_drops_foreign():
 
 
 def test_segment_gate_language_lock():
-    """bug #43: ล็อกจากหน้าต่างแรกที่ speech-like — หน้าต่างเพลงไม่ล็อก, ล็อกแล้วไม่เปลี่ยน."""
+    """bug #43/#46: consensus lock — หน้าต่างเดียวไม่ล็อก (โดยเฉพาะ prob ต่ำจากเพลง),
+    2 หน้าต่างตรงกันจึงล็อก; หน้าต่างเพลง detect กระจายไม่ล็อก; ล็อกแล้วไม่เปลี่ยน."""
     from types import SimpleNamespace
 
     from app.ui.record_page import SegmentGate
@@ -383,28 +384,50 @@ def test_segment_gate_language_lock():
     music = [SimpleNamespace(avg_logprob=-2.5, no_speech_prob=0.90)]
 
     g = SegmentGate()  # auto
-    assert g.observe_language("zh", music) is False       # หน้าต่างเพลง = ไม่ล็อกภาษาผิด
+    # หลักฐานไฟล์จริง 2026-12-17: หน้าต่างแรกของเพลง detect 'es' 0.27
+    # (segment ผ่าน confidence gate) — prob < floor ต้องไม่โหวต ไม่ล็อก
+    bad_hallucination = [SimpleNamespace(avg_logprob=-1.13, no_speech_prob=0.56)]
+    assert g.observe_language("es", bad_hallucination, 0.27) is False
     assert g.locked_language == ""
-    assert g.observe_language("th", speech) is True       # หน้าต่างพูดจริง -> ล็อก
+    assert g.observe_language("zh", music, 0.20) is False       # prob ต่ำ = ไม่โหวต
+    assert g.locked_language == ""
+    # เสียงจริง th สอดคล้องกัน: คะแนน 1 ยังไม่ล็อก, คะแนน 2 = ล็อก
+    assert g.observe_language("th", speech, 0.90) is False
+    assert g.locked_language == ""
+    assert g.observe_language("th", speech, 0.94) is True
     assert g.locked_language == "th" and g.lock_source == "auto"
-    assert g.observe_language("en", speech) is False      # ล็อกแล้ว — ไม่เปลี่ยนอีก
+    assert g.observe_language("en", speech, 0.80) is False      # ล็อกแล้ว — ไม่เปลี่ยน
     assert g.locked_language == "th"
 
+    # detect กระจาย (เพลง Hallucinate หลายภาษา) = ไม่มีภาษาใดครบ consensus
+    g2 = SegmentGate()
+    assert g2.observe_language("en", speech, 0.60) is False
+    assert g2.observe_language("ko", speech, 0.55) is False
+    assert g2.observe_language("jw", speech, 0.52) is False
+    assert g2.observe_language("id", speech, 0.51) is False
+    assert g2.locked_language == ""
+
     g_cfg = SegmentGate("th")  # ผู้ใช้ระบุภาษาไว้ = ล็อกตั้งแต่ต้น ไม่ถูกทับ
-    assert g_cfg.observe_language("en", speech) is False
+    assert g_cfg.observe_language("en", speech, 0.80) is False
     assert g_cfg.locked_language == "th" and g_cfg.lock_source == "config"
 
 
 def test_gate_info_text():
-    """bug #43: บรรทัดสถานะ GUI — ภาษาที่ล็อก (auto/config) + จำนวนที่ตัด."""
+    """bug #43/#46: บรรทัดสถานะ GUI — progress ระหว่างนับคะแนน consensus,
+    ภาษาที่ล็อก (auto/config) + จำนวนที่ตัด."""
     from types import SimpleNamespace
 
     from app.ui.record_page import SegmentGate, gate_info_text
 
+    speech = [SimpleNamespace(avg_logprob=-0.4, no_speech_prob=0.05)]
     g = SegmentGate()
     assert "กำลังระบุภาษา" in gate_info_text(g)
 
-    g.observe_language("th", [SimpleNamespace(avg_logprob=-0.4, no_speech_prob=0.05)])
+    # bug #46 B: หน้าต่างแรก = คะแนน 1 ยังไม่ล็อก — แสดง progress
+    g.observe_language("th", speech)
+    assert "กำลังยืนยันภาษา th (1/2)" in gate_info_text(g)
+    # หน้าต่างที่ 2 = consensus -> ล็อก
+    g.observe_language("th", speech)
     assert "ภาษา: th (ล็อกทั้งเซสชัน)" in gate_info_text(g)
 
     g.keep("感叹那是好", -0.4, 0.05)   # foreign  # guard:allow-cjk
@@ -546,6 +569,158 @@ def test_engine_carries_compression_ratio_but_schema_stays_v1():
     assert "compression_ratio" not in d["segments"][0]
 
 
+def test_transcript_carries_language_probability():
+    """bug #46 A: engine ส่ง info.language_probability ต่อให้ Transcript ให้
+    gate ฝั่ง Record ใช้ตัดสินใจล็อกภาษา (เดิม engine ทิ้งค่านี้ = gate ไม่เห็น
+    ว่า detect มั่นใจแค่ไหน); schema sidecar v1 คงที่ (ไม่ serialize)."""
+    from app.transcription.whisper_engine import STTOptions, WhisperEngine
+
+    class FakeInfo:
+        language = "es"
+        language_probability = 0.27
+
+    class FakeSeg:
+        start = 0.0
+        end = 4.0
+        text = "Hola"
+        avg_logprob = -1.13
+        no_speech_prob = 0.56
+
+    class FakeModel:
+        def transcribe(self, path, **kw):
+            return iter([FakeSeg()]), FakeInfo()
+
+    eng = WhisperEngine(STTOptions())
+    eng._model = FakeModel()
+    t = eng.transcribe("x.wav", video_id="v", duration_seconds=5.0)
+    assert t.language == "es" and t.language_probability == 0.27
+    assert "language_probability" not in t.to_dict()   # schema v1 คงที่
+
+    # info ที่ไม่มีฟิลด์ (fake เก่า/engine อื่น) -> None (gate นับคะแนนแบบเดิม)
+    class FakeInfoNoProb:
+        language = "th"
+
+    class FakeModelNoProb:
+        def transcribe(self, path, **kw):
+            return iter([]), FakeInfoNoProb()
+
+    eng2 = WhisperEngine(STTOptions())
+    eng2._model = FakeModelNoProb()
+    t2 = eng2.transcribe("x.wav", video_id="v", duration_seconds=5.0)
+    assert t2.language_probability is None
+
+
+def test_pick_language_vote_rules():
+    """bug #46 C: เกณฑ์ชนะของเสียงโหวตหลาย slice (ค่าจูนจาก probe ไฟล์ปัญหา
+    2026-12-17) — ข้ามเสียงข้างมาก/เสียงเดี่ยวแรง/ไม่ผ่านเกณฑ์."""
+    from app.transcription.whisper_engine import pick_language_vote
+
+    # ไม่มีโหวต -> ปล่อย auto
+    assert pick_language_vote([]) == ""
+    assert pick_language_vote([("", 0.9)]) == ""        # lang ว่าง = abstain
+
+    # เสียงข้างมาก: th 2 คะแนน + prob สูงสุด >= 0.50 -> ชนะ
+    assert pick_language_vote([("th", 0.90), ("te", 0.23), ("th", 0.66)]) == "th"
+
+    # th 2 คะแนนแต่ prob สูงสุดต่ำกว่า 0.50 -> ไม่มั่นใจ
+    assert pick_language_vote([("th", 0.42), ("th", 0.45)]) == ""
+
+    # เสียงเดี่ยวแรง: เดียวแต่ prob >= 0.75 -> ชนะ แม้คะแนนน้อย
+    # (slice พูดจริงชนะ slice เพลงที่โหวตกระจาย — เคสไฟล์จริง: th 0.85-0.90 ท้ายไฟล์)
+    assert pick_language_vote([("es", 0.27), ("ko", 0.30), ("th", 0.85)]) == "th"
+
+    # กระจายไม่มีผู้ชนะ (hallucination เพลง): ทุกภาษา < 0.50 + คะแนน 1
+    assert pick_language_vote([("es", 0.27), ("ko", 0.30),
+                               ("jw", 0.33), ("te", 0.23)]) == ""
+
+    # เสมอกันแต่มีเสียงเดี่ยวแรง -> เดี่ยวแรงชนะ
+    assert pick_language_vote([("en", 0.40), ("ko", 0.40), ("th", 0.80)]) == "th"
+
+
+def test_detect_language_votes_slices_and_abstains(monkeypatch):
+    """bug #46 C: decode ครั้งเดียว + detect หลาย slice; slice exception =
+    abstain; ไฟล์สั้นเกิน 10 วิ / อ่านไฟล์ไม่ได้ = [] (caller fallback auto)."""
+    import faster_whisper
+    import numpy as np
+
+    from app.transcription.whisper_engine import STTOptions, WhisperEngine
+
+    class FakeDetectModel:
+        def __init__(self, results):
+            self.results = list(results)   # (lang, prob) หรือ Exception
+            self.calls = 0
+
+        def detect_language(self, audio, vad_filter):
+            self.calls += 1
+            r = self.results.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            lang, prob = r
+            return lang, prob, {lang: prob}
+
+    def run_engine(results, seconds):
+        eng = WhisperEngine(STTOptions())
+        model = FakeDetectModel(results)
+        eng._model = model
+        audio = np.zeros(int(seconds * 16000), dtype=np.float32)
+        monkeypatch.setattr(faster_whisper, "decode_audio",
+                            lambda path, sampling_rate=16000: audio)
+        votes = eng.detect_language_votes("x.wav")
+        return votes, model
+
+    # ไฟล์ 120 วิ = 4 slice ต่างตำแหน่ง -> 4 โหวต
+    votes, model = run_engine([("th", 0.90), ("th", 0.85), ("te", 0.30),
+                               ("th", 0.88)], 120)
+    assert model.calls == 4
+    assert votes == [("th", 0.90), ("th", 0.85), ("te", 0.30), ("th", 0.88)]
+
+    # slice ที่ detect ล้มเหลว (VAD ไม่เจอเสียง/ไฟล์เสีย) = ข้าม เงียบๆ
+    votes, model = run_engine([("th", 0.90), RuntimeError("vad fail"),
+                               ("th", 0.88), ("te", 0.25)], 120)
+    assert model.calls == 4
+    assert votes == [("th", 0.90), ("th", 0.88), ("te", 0.25)]   # slice ล้มเหลวหายไป
+
+    # ไฟล์ 5 วิ (< 10 วิขั้นต่ำ) -> ไม่โหวต
+    votes, model = run_engine([("th", 0.90)], 5)
+    assert votes == [] and model.calls == 0
+
+    # decode_audio ล้มเหลว -> []
+    def broken_decode(path, sampling_rate=16000):
+        raise OSError("corrupt wav")
+
+    eng = WhisperEngine(STTOptions())
+    eng._model = FakeDetectModel([])
+    monkeypatch.setattr(faster_whisper, "decode_audio", broken_decode)
+    assert eng.detect_language_votes("x.wav") == []
+
+
+def test_detect_language_votes_real_decode_audio_signature(monkeypatch):
+    """bug #46 regression: decode_audio ของ faster-whisper คืน ndarray เดียว
+    (ไม่ใช่ tuple (audio, sr)) — โค้ดจริง unpack ผิดจะ exception ถูกกลืนเป็น []
+    ทุกครั้ง (จับได้โดย probe บนไฟล์จริง 2026-12-17)"""
+    import faster_whisper
+    import numpy as np
+
+    from app.transcription.whisper_engine import STTOptions, WhisperEngine
+
+    class LangModel:
+        def detect_language(self, audio, vad_filter):
+            return "th", 0.9, {"th": 0.9}
+
+    calls = []
+
+    def ndarray_decode(path, sampling_rate=16000):
+        calls.append(sampling_rate)
+        return np.zeros(sampling_rate * 60, dtype=np.float32)  # ndarray เดียว
+
+    monkeypatch.setattr(faster_whisper, "decode_audio", ndarray_decode)
+    eng = WhisperEngine(STTOptions())
+    eng._model = LangModel()
+    votes = eng.detect_language_votes("x.wav")
+    assert calls == [16000]
+    assert votes and all(lang == "th" for lang, _ in votes)   # ไม่ abstain เงียบๆ
+
+
 def test_gate_info_text_counts_repetitive():
     """bug #44: แถวสถานะ GUI นับจำนวนที่ตัดเพราะความซ้ำ."""
     from app.ui.record_page import SegmentGate, gate_info_text
@@ -558,25 +733,28 @@ def test_gate_info_text_counts_repetitive():
 
 
 def test_run_stt_gate_locks_language_and_drops_garbage(qapp, monkeypatch):
-    """bug #43 ระดับ flow: หน้าต่าง 1 ไทยพูด -> ล็อก th + ส่งให้ engine;
-    หน้าต่าง 2 จีน(logprob ปกติแต่สคริปต์แปลก) + ไม่ชัด -> ตัดทั้งคู่;
-    หน้าต่าง 3 ไทย -> เก็บ. RepeatGuard ไม่ interfere."""
+    """bug #43/#46 ระดับ flow: หน้าต่าง thพูด 2 หน้าต่าง (consensus) -> ล็อก th
+    + ดันเข้า engine; หน้าต่างจีน(logprob ปกติแต่สคริปต์แปลก) + ไม่ชัด -> ตัด;
+    หน้าต่างไทย -> เก็บ. RepeatGuard ไม่ interfere."""
     import queue
     from types import SimpleNamespace
 
     from app.ui.record_page import RecordPage
 
     windows = [
-        ("th", [SimpleNamespace(start=0.0, end=4.0,
-                                text="สวัสดีครับ วันนี้จะมาพูดเรื่องนิสัย",
-                                avg_logprob=-0.4, no_speech_prob=0.05)]),
-        ("zh", [SimpleNamespace(start=0.0, end=2.0, text="感叹那是好",  # guard:allow-cjk
-                                avg_logprob=-0.4, no_speech_prob=0.05),
-                SimpleNamespace(start=2.5, end=4.0, text="西瓜",  # guard:allow-cjk
-                                avg_logprob=-2.5, no_speech_prob=0.9)]),
-        ("th", [SimpleNamespace(start=0.0, end=4.0,
-                                text="นิสัยเป็นผลลัพธ์ของพฤติกรรมที่ซ้ำๆ",
-                                avg_logprob=-0.3, no_speech_prob=0.04)]),
+        ("th", 0.90, [SimpleNamespace(start=0.0, end=4.0,
+                                      text="สวัสดีครับ วันนี้จะมาพูดเรื่องนิสัย",
+                                      avg_logprob=-0.4, no_speech_prob=0.05)]),
+        ("th", 0.88, [SimpleNamespace(start=0.0, end=4.0,
+                                      text="นิสัยเป็นผลลัพธ์ของพฤติกรรมที่ซ้ำๆ",
+                                      avg_logprob=-0.3, no_speech_prob=0.04)]),
+        ("zh", None, [SimpleNamespace(start=0.0, end=2.0, text="感叹那是好",  # guard:allow-cjk
+                                      avg_logprob=-0.4, no_speech_prob=0.05),
+                      SimpleNamespace(start=2.5, end=4.0, text="西瓜",  # guard:allow-cjk
+                                      avg_logprob=-2.5, no_speech_prob=0.9)]),
+        ("th", None, [SimpleNamespace(start=0.0, end=4.0,
+                                      text="ขอบคุณที่รับฟังกันจนจบนะครับ",
+                                      avg_logprob=-0.3, no_speech_prob=0.04)]),
     ]
     engines: list = []
 
@@ -587,9 +765,10 @@ def test_run_stt_gate_locks_language_and_drops_garbage(qapp, monkeypatch):
             engines.append(self)
 
         def transcribe(self, path, *, video_id, duration_seconds, initial_prompt=""):
-            lang, segs = windows[self.calls]
+            lang, prob, segs = windows[self.calls]
             self.calls += 1
-            return SimpleNamespace(language=lang, segments=segs)
+            return SimpleNamespace(language=lang, language_probability=prob,
+                                   segments=segs)
 
     monkeypatch.setattr("app.transcription.whisper_engine.WhisperEngine", FakeEngine)
     monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
@@ -604,16 +783,77 @@ def test_run_stt_gate_locks_language_and_drops_garbage(qapp, monkeypatch):
     page._bridge.stt_info.connect(infos.append)
 
     q: queue.Queue = queue.Queue()
-    for i in range(3):
+    for i in range(4):
         q.put(SimpleNamespace(wav_path="x.wav", offset_seconds=i * 5.0))
     q.put(None)
     page._run_stt(q)
 
     assert emitted == ["สวัสดีครับ วันนี้จะมาพูดเรื่องนิสัย",
-                       "นิสัยเป็นผลลัพธ์ของพฤติกรรมที่ซ้ำๆ"]
-    assert len(engines) == 1 and engines[0].calls == 3
-    assert engines[0].options.language == "th"   # lock ถูกดันเข้า engine หลังหน้าต่างแรก
+                       "นิสัยเป็นผลลัพธ์ของพฤติกรรมที่ซ้ำๆ",
+                       "ขอบคุณที่รับฟังกันจนจบนะครับ"]
+    assert len(engines) == 1 and engines[0].calls == 4
+    # consensus: หน้าต่าง th แรกยังไม่ได้ล็อก — หน้าต่างที่ 2 จึงล็อก + ดันเข้า engine
+    assert engines[0].options.language == "th"
+    assert any("กำลังยืนยันภาษา th" in i for i in infos)     # ระหว่างนับคะแนน
+    assert any("ภาษา: th" in i for i in infos)               # หลังล็อก
+
+
+def test_run_stt_music_hallucination_does_not_lock_wrong_language(qapp, monkeypatch):
+    """bug #46 ระดับ flow (หลักฐานไฟล์จริง record_20261217_082809.wav):
+    หน้าต่างเพลงแรก hallucinate 'es' ที่ prob 0.27 + 'te' 0.23 กระจาย -> ไม่ล็อก;
+    เสียงไทยจริง 2 หน้าต่าง (0.90/0.94) -> consensus ล็อก th."""
+    import queue
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    speech = [SimpleNamespace(start=0.0, end=4.0,
+                              text="ใครกันอยู่ รู้ไหมครับว่าเสียงนี้คืออะไร",
+                              avg_logprob=-0.5, no_speech_prob=0.30)]
+    music = [SimpleNamespace(start=0.0, end=4.0,
+                             text="Hola bienvenidos al programa",   # hallucination
+                             avg_logprob=-1.13, no_speech_prob=0.56)]
+    windows = [
+        ("es", 0.27, music),      # หน้าต่าง 0-5 วิของไฟล์จริง — ตัวการ bug #46
+        ("es", 0.29, music),
+        ("te", 0.23, music),      # detect กระจายของเพลง — ไม่มีภาษาใดสะสมคะแนน
+        ("th", 0.90, speech),     # เสียงพูดจริงเริ่ม ~15 วิ
+        ("th", 0.94, speech),
+    ]
+    engines: list = []
+
+    class FakeEngine:
+        def __init__(self, opts):
+            self.options = opts
+            self.calls = 0
+            engines.append(self)
+
+        def transcribe(self, path, *, video_id, duration_seconds, initial_prompt=""):
+            lang, prob, segs = windows[self.calls]
+            self.calls += 1
+            return SimpleNamespace(language=lang, language_probability=prob,
+                                   segments=segs)
+
+    monkeypatch.setattr("app.transcription.whisper_engine.WhisperEngine", FakeEngine)
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    cfg = _cfg("openwebui")
+    cfg.stt_language = ""
+    page = RecordPage(cfg)
+    page._translate_enabled = False
+
+    infos: list[str] = []
+    page._bridge.stt_info.connect(infos.append)
+    q: queue.Queue = queue.Queue()
+    for i in range(5):
+        q.put(SimpleNamespace(wav_path="x.wav", offset_seconds=i * 5.0))
+    q.put(None)
+    page._run_stt(q)
+
+    # ภาษาสุดท้ายที่ต้องล็อก = th (ไม่ใช่ es/te จากเพลง)
+    assert engines[0].options.language == "th"
     assert any("ภาษา: th" in i for i in infos)
+    assert not any("(es)" in i or "(te)" in i for i in infos)
+    assert page._locked_language == "th"
 
 
 # ---------------------------------------------------------------- บั๊ก #43: translation retry
@@ -844,7 +1084,8 @@ def test_full_pass_replaces_realtime_with_gated_segments(qapp, monkeypatch):
     monkeypatch.setattr("app.transcription.whisper_engine.WhisperEngine", FakeEngine)
     monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
     page = RecordPage(_cfg("openwebui"))
-    page._locked_language = "th"
+    # bug #46 C: โหมด auto — full pass ไม่ต้องสืบทอด lock realtime; engine ใหม่
+    # ไม่มี detect_language_votes (fake) -> vote ว่าง -> ปล่อย auto + เตือน
     # _translate_enabled = False (ค่า default): เทสต์นี้โฟกัส gate/payload;
     # เส้น translation ของ full pass ทดสอบแยกใน test_full_pass_translate_*
 
@@ -859,6 +1100,7 @@ def test_full_pass_replaces_realtime_with_gated_segments(qapp, monkeypatch):
     assert dur == 9.0 and trans == {}                        # ไม่ได้เปิดแปล
     assert out_segs == [(0.0, 4.0, "สวัสดีครับ วันนี้จะมาพูดเรื่องนิสัย")]
     assert calls == [("x.wav", "record-full", 9.0)]          # call ทั้งไฟล์ครั้งเดียว
+    assert any("Settings" in s for s in statuses)            # vote ไม่ผ่าน -> เตือน
 
 
 def test_full_pass_falls_back_on_engine_error(qapp, monkeypatch):
@@ -886,6 +1128,113 @@ def test_full_pass_falls_back_on_engine_error(qapp, monkeypatch):
 
     assert results == []
     assert len(errs) == 1 and "model corrupted" in errs[0]
+
+
+def test_full_pass_auto_votes_language_from_whole_file(qapp, monkeypatch):
+    """bug #46 C: โหมด auto — full pass ไม่สืบทอด lock realtime (ที่อาจมาจาก
+    เพลงช่วงต้น เช่น 'es' 0.27) แต่ detect หลาย slice จากทั้งไฟล์แล้วบังคับ
+    ภาษาผู้ชนะให้ engine (หลักฐาน: record_20261217_082809.wav)."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    segs = [SimpleNamespace(start=0.0, end=4.0,
+                            text="สวัสดีครับ วันนี้จะมาสรุปเนื้อหาทั้งไฟล์",
+                            avg_logprob=-0.3, no_speech_prob=0.1,
+                            compression_ratio=1.1)]
+    seen: dict = {}
+
+    class VoteEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def detect_language_votes(self, path):
+            seen["detector_path"] = str(path)
+            # ผล probe จริงของไฟล์ปัญหา: เพลงช่วงต้น -> th ท้ายไฟล์ 0.85-0.90
+            return [("th", 0.90), ("th", 0.85), ("te", 0.23), ("th", 0.88)]
+
+        def transcribe(self, path, *, video_id, duration_seconds):
+            seen["language_at_transcribe"] = self.options.language
+            return SimpleNamespace(language="th", segments=segs)
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    # lock เก่าจาก realtime = 'es' (ตัวการ bug #46) — full pass ต้องทับ
+    page._stt_engine = VoteEngine(SimpleNamespace(language="es"))
+    page._locked_language = "es"
+
+    results: list = []
+    page._bridge.fullpass_result.connect(results.append)
+    page._run_full_pass(Path("rec.wav"), 530.0)
+
+    assert seen["detector_path"] == "rec.wav"
+    assert seen["language_at_transcribe"] == "th"   # ทับ es เก่าด้วยผล vote ทั้งไฟล์
+    assert results and len(results[0][0]) == 1
+
+
+def test_full_pass_config_language_overrides_voting(qapp, monkeypatch):
+    """bug #46 C: ภาษาที่ผู้ใช้ระบุใน Settings = เคารพตามเดิม — ไม่ vote,
+    ไม่ทับค่าที่ผู้ใช้เลือก (แรงกว่า lock realtime ค้าง)."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    seen: dict = {}
+
+    class NoVoteEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def detect_language_votes(self, path):
+            raise AssertionError("config language ต้องไม่เรียก vote")
+
+        def transcribe(self, path, *, video_id, duration_seconds):
+            seen["language_at_transcribe"] = self.options.language
+            return SimpleNamespace(language="en", segments=[])
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    cfg = _cfg("openwebui")
+    cfg.stt_language = "en"
+    page = RecordPage(cfg)
+    page._stt_engine = NoVoteEngine(SimpleNamespace(language="th"))
+
+    page._run_full_pass(Path("rec.wav"), 10.0)
+    assert seen["language_at_transcribe"] == "en"
+
+
+def test_full_pass_inconclusive_vote_leaves_auto_and_warns(qapp, monkeypatch):
+    """bug #46 C: vote กระจายไม่ผ่านเกณฑ์ (hallucination ทั้งไฟล์) ->
+    ปล่อย engine auto-detect + เตือนผู้ใช้ในสถานะ (ไม่บังคับภาษาผิด)."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    seen: dict = {}
+
+    class ScatterEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def detect_language_votes(self, path):
+            return [("es", 0.27), ("ko", 0.30), ("jw", 0.33), ("te", 0.23)]
+
+        def transcribe(self, path, *, video_id, duration_seconds):
+            seen["language_at_transcribe"] = self.options.language
+            return SimpleNamespace(language="th", segments=[])
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._stt_engine = ScatterEngine(SimpleNamespace(language="es"))
+
+    statuses: list[str] = []
+    page._bridge.fullpass_status.connect(statuses.append)
+    page._run_full_pass(Path("rec.wav"), 10.0)
+
+    assert seen["language_at_transcribe"] == ""          # ปล่อย auto + เตือน
+    assert any("Settings" in s for s in statuses)        # เตือนให้ตั้งภาษาใน Settings
 
 
 def test_full_pass_result_updates_gui_state(qapp, monkeypatch):

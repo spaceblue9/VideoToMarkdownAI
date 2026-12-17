@@ -11,7 +11,7 @@
 ## 1. ความสามารถหลัก
 
 - นำเข้าวิดีโอ MP4 (ไฟล์เดี่ยว/หลายไฟล์/โฟลเดอร์) พร้อมตรวจ duplicate
-- ถอดเสียง (STT) ด้วย faster-whisper `small` (CPU int8) — เสียง/ไฟล์วิดีโอไม่ออกนอกเครื่อง; ผู้ใช้เลือกโมเดลจากที่ติดตั้งในเครื่องได้ที่ Settings (การ์ด STT) — Round 2; **Round 3: หน้า Record อัดเสียงจากลำโพง (WASAPI loopback ผ่าน `pyaudiowpatch`) + realtime transcription ช่วงละ ~5 วินาที + บันทึก .wav/.md**; **Round 4: แปล realtime บนหน้า Record (opt-in + badge ปลายทาง + gate cloud 2 ชั้น — ส่งเฉพาะข้อความ ไม่ส่งไฟล์เสียง)**; **บั๊ก #45: Record ถอดสรุปฉบับเต็ม (full-pass ทั้งเซสชัน pass เดียว) อัตโนมัติหลังกด Stop แทนฉบับ realtime + สำเนา .wav ไว้ถาวร**
+- ถอดเสียง (STT) ด้วย faster-whisper `small` (CPU int8) — เสียง/ไฟล์วิดีโอไม่ออกนอกเครื่อง; ผู้ใช้เลือกโมเดลจากที่ติดตั้งในเครื่องได้ที่ Settings (การ์ด STT) — Round 2; **Round 3: หน้า Record อัดเสียงจากลำโพง (WASAPI loopback ผ่าน `pyaudiowpatch`) + realtime transcription ช่วงละ ~5 วินาที + บันทึก .wav/.md**; **Round 4: แปล realtime บนหน้า Record (opt-in + badge ปลายทาง + gate cloud 2 ชั้น — ส่งเฉพาะข้อความ ไม่ส่งไฟล์เสียง)**; **บั๊ก #45: Record ถอดสรุปฉบับเต็ม (full-pass ทั้งเซสชัน pass เดียว) อัตโนมัติหลังกด Stop แทนฉบับ realtime + สำเนา .wav ไว้ถาวร**; **บั๊ก #46: ล็อกภาษาด้วย consensus หลายหน้าต่าง (เพลง hallucinate ไม่ล็อกผิดทั้งเซสชัน) + full-pass สันนิษฐานภาษาจากเสียงโหวตหลาย slice ของทั้งไฟล์ (`detect_language_votes`/`pick_language_vote`) แทนการสืบทอด lock realtime + `Transcript.language_probability`**
 - สตรีมเสียงเป็นช่วง + VAD (Silero) → transcript แบบ timestamp ต่อ segment
 - สรุปเป็นภาษาไทย: ภาพรวม + บท (chapters) + ศัพท์สำคัญ — validator ปฏิเสธ timestamp/segment id ที่โมเดล "แต่งขึ้นเอง"
 - Export เป็น Markdown (UTF-8, YAML frontmatter, **atomic write** — ไม่เขียนทับเงียบๆ)
