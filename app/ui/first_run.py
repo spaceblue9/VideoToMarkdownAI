@@ -13,7 +13,7 @@ from ..providers.manager import known_provider_ids
 
 WELCOME_TH = (
     "ยินดีต้อนรับสู่ Video to Markdown AI\n\n"
-    "โปรแกรมนี้จะช่วยแปลงวิดีโอ (MP4) เป็นไฟล์ Markdown สรุปภาษาไทย "
+    "โปรแกรมนี้จะช่วยแปลงวิดีโอ/เสียง (MP4, WAV, MP3, ...) เป็นไฟล์ Markdown สรุปภาษาไทย "
     "พร้อม timestamp ที่คลิกเปิดวิดีโอได้\n\n"
     "การตั้งค่าเริ่มต้นปลอดภัย: STT ทำงานในเครื่องเท่านั้น "
     "การสรุปผ่าน AI provider ที่คุณกำหนด (ไม่มี cloud fallback อัตโนมัติ)"

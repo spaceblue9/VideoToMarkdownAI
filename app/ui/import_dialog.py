@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..core.config import AppConfig
+from ..media.formats import SUPPORT_FILTER, SUPPORTED_SUFFIXES, is_supported_media, scan_media_files
 from ..storage.db import Database
 from ..storage.job_repository import JobRepository
 from ..storage.video_repository import VideoRepository
@@ -17,14 +18,17 @@ class ImportPage(QtWidgets.QWidget):
     def __init__(self, cfg: AppConfig):
         super().__init__()
         self.cfg = cfg
-        self.setAcceptDrops(True)  # A3: ลากไฟล์/โฟลเดอร์ MP4 มาวางได้
+        self.setAcceptDrops(True)  # A3: ลากไฟล์/โฟลเดอร์วิดีโอ/เสียงมาวางได้
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 24)
         lay.setSpacing(14)
-        h = QtWidgets.QLabel("นำเข้าวิดีโอ (MP4)")
+        h = QtWidgets.QLabel("นำเข้าวิดีโอ/เสียง (MP4, WAV, MP3, ...)")
         h.setObjectName("h2")
-        hint = QtWidgets.QLabel("เลือกไฟล์หรือโฟลเดอร์ที่มีไฟล์ .mp4 แล้วเพิ่มเข้า คิวการทำงาน — "
-                                "หรือลากไฟล์/โฟลเดอร์มาวางในหน้านี้ได้เลย")
+        exts = ", ".join(sorted(s.lstrip(".") for s in SUPPORTED_SUFFIXES))
+        hint = QtWidgets.QLabel(
+            f"เลือกไฟล์หรือโฟลเดอร์ที่มีไฟล์วิดีโอ/เสียง ({exts}) แล้วเพิ่มเข้า "
+            "คิวการทำงาน — หรือลากไฟล์/โฟลเดอร์มาวางในหน้านี้ได้เลย\n"
+            "ไฟล์ .wav/.mp3 ที่บันทึกจากหน้า Record นำเข้าได้โดยตรง ไม่ต้องแปลงเป็น .mp4")
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         lay.addWidget(h)
@@ -33,7 +37,7 @@ class ImportPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         self.files_label = QtWidgets.QLabel("ยังไม่ได้เลือกไฟล์")
         self.files_label.setObjectName("hint")
-        btn_files = QtWidgets.QPushButton("เลือกไฟล์ MP4…")
+        btn_files = QtWidgets.QPushButton("เลือกไฟล์…")
         btn_folder = QtWidgets.QPushButton("เลือกโฟลเดอร์…")
         btn_files.clicked.connect(self._choose_files)
         btn_folder.clicked.connect(self._choose_folder)
@@ -69,18 +73,17 @@ class ImportPage(QtWidgets.QWidget):
 
     def _choose_files(self):
         files, _ = QtWidgets.QFileDialog.getOpenFileNames(
-            self, "เลือกไฟล์ MP4", "", "Video (*.mp4);All files (*)")
+            self, "เลือกไฟล์วิดีโอ/เสียง", "", SUPPORT_FILTER)
         if files:
-            self.pending = [Path(f) for f in files if Path(f).suffix.lower() == ".mp4"]
+            self.pending = [Path(f) for f in files if is_supported_media(Path(f))]
             self.files_label.setText(f"เลือกแล้ว {len(self.pending)} ไฟล์")
 
     def _choose_folder(self):
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "เลือกโฟลเดอร์วิดีโอ")
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "เลือกโฟลเดอร์วิดีโอ/เสียง")
         if not d:
             return
-        pattern = "**/*.mp4" if self.chk_recursive.isChecked() else "*.mp4"
-        self.pending = sorted(Path(d).glob(pattern))
-        self.files_label.setText(f"โฟลเดอร์ {d}: พบ {len(self.pending)} ไฟล์ MP4")
+        self.pending = scan_media_files(Path(d), recursive=self.chk_recursive.isChecked())
+        self.files_label.setText(f"โฟลเดอร์ {d}: พบ {len(self.pending)} ไฟล์")
 
     def _choose_output(self):
         d = QtWidgets.QFileDialog.getExistingDirectory(self, "เลือกโฟลเดอร์ output Markdown")
@@ -89,7 +92,7 @@ class ImportPage(QtWidgets.QWidget):
             self.cfg.save()
             self.out_label.setText(f"Output: {d}")
 
-    # --- A3: drag-and-drop (ไฟล์ .mp4 หรือโฟลเดอร์) ---
+    # --- A3: drag-and-drop (ไฟล์วิดีโอ/เสียง หรือโฟลเดอร์) ---
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
@@ -103,17 +106,18 @@ class ImportPage(QtWidgets.QWidget):
         for url in event.mimeData().urls():
             p = Path(url.toLocalFile())
             if p.is_dir():
-                pattern = "**/*.mp4" if self.chk_recursive.isChecked() else "*.mp4"
-                found.extend(sorted(p.glob(pattern)))
-            elif p.is_file() and p.suffix.lower() == ".mp4":
+                found.extend(scan_media_files(p, recursive=self.chk_recursive.isChecked()))
+            elif p.is_file() and is_supported_media(p):
                 found.append(p)
         if not found:
+            exts = ", ".join(sorted(s.lstrip(".") for s in SUPPORTED_SUFFIXES))
             QtWidgets.QMessageBox.information(
-                self, "นำเข้า", "ไม่พบไฟล์ .mp4 ที่ลากมา (รองรับไฟล์ .mp4 และโฟลเดอร์)")
+                self, "นำเข้า",
+                f"ไม่พบไฟล์วิดีโอ/เสียงที่รองรับที่ลากมา (รองรับ: {exts} และโฟลเดอร์)")
             return
         # แทนที่รายการเดิมด้วยผล drop (ชัดเจนกว่าต่อท้าย — ผู้ใช้เห็นว่าอะไรจะถูกเพิ่ม)
         self.pending = found
-        self.files_label.setText(f"ลากมา: พบ {len(found)} ไฟล์ MP4")
+        self.files_label.setText(f"ลากมา: พบ {len(found)} ไฟล์")
 
     def _enqueue(self):
         if not self.pending:

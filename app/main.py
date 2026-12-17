@@ -32,7 +32,8 @@ def setup_logging() -> logging.Logger:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="videomd", description="Video to Markdown AI")
     parser.add_argument("--open-url", metavar="URI", help="process videomd:// deep link")
-    parser.add_argument("--cli", nargs="*", metavar="MP4", help="headless: process files")
+    parser.add_argument("--cli", nargs="*", metavar="MEDIA",
+                        help="headless: process media files (mp4/wav/mp3/...)")
     parser.add_argument("--output-dir", help="output folder for --cli")
     parser.add_argument("--register-protocol", action="store_true", help="register videomd:// handler")
     parser.add_argument("--unregister-protocol", action="store_true")

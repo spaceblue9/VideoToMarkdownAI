@@ -64,15 +64,15 @@ def probe_video(ffprobe: str, path: str | Path) -> ProbeResult:
         raise NoAudioStream(f"ไม่มี audio stream ใน {p.name}")
     if duration <= 0:
         raise VideoInvalid(f"duration ไม่ถูกต้อง ({duration})")
-    if video is None:
-        raise VideoInvalid("ไม่มี video stream")
+    # ฟีเจอร์ #49: ไฟล์เสียงล้วน (.wav/.mp3/...) ไม่มี video stream — ยอมรับ
+    # (เดิมปฏิเสธ "ไม่มี video stream" ทำให้ import .wav จากหน้า Record ไม่ได้)
 
     return ProbeResult(
         duration_seconds=duration,
         has_audio=True,
         audio_codec=audio.get("codec_name", ""),
-        video_codec=video.get("codec_name", ""),
-        width=int(video.get("width", 0) or 0),
-        height=int(video.get("height", 0) or 0),
+        video_codec=video.get("codec_name", "") if video else "",
+        width=int(video.get("width", 0) or 0) if video else 0,
+        height=int(video.get("height", 0) or 0) if video else 0,
         raw=data,
     )

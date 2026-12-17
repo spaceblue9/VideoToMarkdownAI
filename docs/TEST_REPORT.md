@@ -374,6 +374,22 @@ Probe `probe47_ship.py` เรียก `Recorder.run` ของโค้ดจ�
 
 **บั๊ก #47 ปิดอย่างเป็นทางการ 2026-12-17** — ผู้ใช้ยืนยันด้วยตาเห็นผล Thai ที่ถูกต้องบน exe ที่ ship จริง
 
+## 5n. หลักฐานอัตโนมัติ: ฟีเจอร์ #49 — ไฟล์เสียงล้วน (.wav/.mp3) ผ่าน probe + pipeline ครบเส้น (2026-12-17)
+
+บริบท: ผู้ใช้บันทึก .wav จากหน้า Record สำเร็จแล้ว (#48) แต่ Import เดิมรับเฉพาะ .mp4 และ `probe_video` ปฏิเสธไฟล์ที่ไม่มี video stream — ขยายเป็น allowlist 9 ฟอร์แมต (`app/media/formats.py` กลาง) + probe ยอม audio-only; หลักฐานการทดสอบ:
+
+| รายการ | ผล | หลักฐาน |
+|---|---|---|
+| `probe_video` ไฟล์เสียงล้วน wav (pcm_s16le, สร้างด้วย ffmpeg lavfi) | **PASS** | `video_codec=""`, `width=height=0`, duration ~2 วิ, ไม่ raise (เดิม: `VideoInvalid("ไม่มี video stream")`) |
+| `probe_video` ไฟล์ mp3 (libmp3lame) | **PASS** | `audio_codec="mp3"`, ไม่ raise |
+| ไฟล์เสียงปลอม (bytes มั่ว ชื่อบันทึกเป็น .wav) | **PASS** | ยัง raise `ProbeFailed/VideoInvalid` ตามเดิม — การตรวจไม่หลวม |
+| allowlist + scan (recursive/flat) + case-insensitive | **PASS** | 18 เคสใน `tests/unit/test_bug49_audio_import.py` |
+| ImportPage drag-drop .wav/.mp3 → pending (.txt ยังกรอง) | **PASS** | เคส GUI offscreen |
+| **e2e pipeline บน .wav** (probe → ffmpeg extract → stub STT → MockProvider → .md) | **PASS** | `tests/integration/test_pipeline_e2e.py::test_pipeline_end_to_end_audio_only_wav`: job completed, frontmatter `lecture.wav`, manifest `relative_path=lecture.wav`, duration > 0 |
+| suite ทั้งก้อน | **PASS** | **460 passed + 4 skipped (464 collected)** — จาก 441 ของ #48 (+22 unit #49, +1 e2e) |
+
+หมายเหตุ: การบันทึกเป็น .mp4 แทนการขยายรายการไฟล์ถูกปฏิเสธด้วยเหตุผลด้านคุณภาพ (re-encode AAC แบบ lossy + pipeline decode กลับเป็น 16kHz PCM เสมอ = work ซ้ำซ้อน) — ดู TASK_STATUS #49
+
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน

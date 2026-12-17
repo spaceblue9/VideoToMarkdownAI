@@ -94,14 +94,17 @@ class _RelinkDialog:  # pragma: no cover — UI path, tested manually (T202)
         layout = W.QVBoxLayout(dlg)
         layout.addWidget(W.QLabel(
             f"ไม่พบไฟล์ที่ map กับ video_id={parsed.video_id}\n"
-            "เลือกไฟล์ MP4 ตัวจริงเพื่อเชื่อมกลับ (ต้องยืนยันก่อนเสมอ)"
+            "เลือกไฟล์วิดีโอ/เสียงตัวจริงเพื่อเชื่อมกลับ (ต้องยืนยันก่อนเสมอ)"
         ))
         btn = W.QPushButton("เลือกไฟล์…")
         path_label = W.QLabel(resolved.file_path.name if resolved else "")
         state = {"path": ""}
 
         def choose():
-            f, _ = W.QFileDialog.getOpenFileName(dlg, "เลือกไฟล์วิดีโอ", "", "MP4 (*.mp4)")
+            from ..media.formats import SUPPORT_FILTER
+
+            f, _ = W.QFileDialog.getOpenFileName(dlg, "เลือกไฟล์วิดีโอ/เสียง", "",
+                                                 SUPPORT_FILTER)
             if f:
                 state["path"] = f
                 path_label.setText(f)

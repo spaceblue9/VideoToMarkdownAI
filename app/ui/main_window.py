@@ -90,7 +90,7 @@ class MainWindow(QtWidgets.QMainWindow):
         lay.setSpacing(10)
         h1 = QtWidgets.QLabel("Video to Markdown AI")
         h1.setObjectName("h1")
-        sub = QtWidgets.QLabel("แปลง MP4 เป็น Markdown สรุปภาษาไทย พร้อม timestamp ที่เปิดวิดีโอได้")
+        sub = QtWidgets.QLabel("แปลงวิดีโอ/เสียงเป็น Markdown สรุปภาษาไทย พร้อม timestamp ที่เปิดวิดีโอได้")
         sub.setObjectName("hint")
         lay.addWidget(h1)
         lay.addWidget(sub)

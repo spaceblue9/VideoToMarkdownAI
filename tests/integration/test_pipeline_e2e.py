@@ -9,6 +9,7 @@ LLM step uses the deterministic MockProvider (test-only double).
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -171,3 +172,39 @@ def test_pipeline_backfills_provider_for_gui_created_job(sample_video, cfg, db,
     assert job.provider_id == cfg.provider.provider_id
     assert job.model_id == cfg.provider.model_id
     assert job.state == "completed"
+
+
+def test_pipeline_end_to_end_audio_only_wav(tmp_path, cfg, db, stub_stt, ffmpeg_paths):
+    """ฟีเจอร์ #49: ไฟล์เสียงล้วน .wav (ไม่มี video stream) รัน pipeline จบครบ —
+    probe ผ่าน → ffmpeg extract → STT stub → MockProvider → .md + manifest."""
+    import subprocess
+
+    ff, _ = ffmpeg_paths
+    src = tmp_path / "lecture.wav"
+    res = subprocess.run(
+        [ff, "-y", "-v", "error", "-f", "lavfi",
+         "-i", "sine=frequency=440:duration=6", "-ac", "1", "-ar", "16000", str(src)],
+        capture_output=True, text=True, timeout=120, shell=False,
+        encoding="utf-8", errors="replace",
+    )
+    assert res.returncode == 0, res.stderr
+
+    result = run_pipeline(video_path=src, cfg=cfg, db=db, provider=MockProvider())
+
+    assert result.output_md.exists()
+    text = result.output_md.read_text(encoding="utf-8")
+    assert "lecture.wav" in text  # provenance: source filename ใน frontmatter
+    assert f"videomd://open?id={result.video_id}&t=0" in text
+
+    jrepo = JobRepository(db)
+    job = jrepo.get(result.job_id)
+    assert job.state == "completed"
+    assert job.output_path == str(result.output_md)
+
+    rec = VideoRepository(db).get(result.video_id)
+    assert rec is not None and rec.duration_seconds and rec.duration_seconds > 0
+
+    manifest = Path(cfg.output_dir) / "video_links.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert data[0]["video_id"] == result.video_id
+    assert data[0]["relative_path"] == "lecture.wav"
