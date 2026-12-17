@@ -758,3 +758,188 @@ def test_translation_worker_stops_fast_on_non_transient(qapp, monkeypatch):
 
     assert len(errs) == 1 and "API key" in errs[0]
     assert captured[0].calls == 1   # non-transient -> ไม่ retry
+
+
+# ---------------------------------------------------------------- บั๊ก #45: full pass + คำซ้ำสั้น + auto-save wav
+def test_repeated_unit_catches_short_thai_repeats():
+    """bug #45 B: 'ติดติดติด มันค่าย' (evidence manual check 2026-12-17) —
+    normalize ตัดสระแล้วคำไทยสั้นเหลือ < min_unit หลบตรวจทั้งข้อความเดิม."""
+    from app.ui.record_page import repeated_unit
+
+    assert repeated_unit("ติดติดติด มันค่าย") is True        # หน่วยสั้นซ้ำในคำเดียว
+    assert repeated_unit("ที่ ที่ ที่ ไป") is True            # คำเดิม >= 3 ครั้งในประโยค
+    assert repeated_unit("co co co") is True                 # latin ก็จับได้
+    # ประโยคบรรยายจริง (จาก transcript manual check) ต้องไม่โดน
+    assert repeated_unit("นี่มันคุ้มค่าที่จะทำจริงหรือเปล่า") is False
+    assert repeated_unit("และถ้าคำตอบคือใช่ ก็ต้องไปขอเฟรนต์") is False
+    assert repeated_unit("habitats and environments") is False
+    assert repeated_unit("nah nah yeah") is False             # ไม่ใช่หน่วยเดิมล้วน
+    # regression #44: พฤติกรรมเดิมไม่เปลี่ยน
+    assert repeated_unit("ขอบคุณค่ะ ขอบคุณค่ะ") is True
+    assert repeated_unit("abcabc") is True
+    assert repeated_unit("ahaha") is False
+
+
+def test_segment_gate_drops_short_repeats():
+    """bug #45 B ระดับ gate: ท่อนคำสั้นซ้ำถูกตัด + นับ dropped_repetitive."""
+    from app.ui.record_page import SegmentGate
+
+    g = SegmentGate("th")
+    assert g.keep("ติดติดติด มันค่าย", -0.3, 0.1, 1.4) is False
+    assert g.dropped_repetitive == 1
+    # บรรยายจริงจากไฟล์ transcript ของผู้ใช้ -> เก็บ
+    assert g.keep("นี่มันคุ้มค่าที่จะทำจริงหรือเปล่า", -0.3, 0.1, 1.4) is True
+    assert g.dropped_repetitive == 1
+
+
+def test_auto_save_record_wav(tmp_path):
+    """bug #45 C: สำเนา .wav ไป output_dir (หรือ fallback recordings ใน appdata)."""
+    from app.ui.record_page import auto_save_record_wav
+
+    wav = tmp_path / "rec.wav"
+    wav.write_bytes(b"RIFFxxxxWAVEdata....")
+    out = tmp_path / "out"
+    saved = auto_save_record_wav(wav, str(out), "20261217_074700")
+    assert saved is not None
+    assert saved == out / "record_20261217_074700.wav"       # โฟลเดอร์ถูกสร้างเอง
+    assert saved.read_bytes() == b"RIFFxxxxWAVEdata...."
+    # output_dir ว่าง -> fallback appdata (isolated โดย conftest)
+    saved2 = auto_save_record_wav(wav, "", "stamp2")
+    assert saved2 is not None and saved2.exists()
+    assert "recordings" in str(saved2)
+    # ไฟล์ต้นทางไม่มี -> None (ไม่ interrupt การอัด)
+    assert auto_save_record_wav(tmp_path / "no.wav", str(out), "x") is None
+
+
+def test_full_pass_replaces_realtime_with_gated_segments(qapp, monkeypatch):
+    """bug #45 A ระดับ flow: full pass ถอดทั้งไฟล์ -> gate ตัดท่อนซ้ำ/ไม่ผ่าน ->
+    payload (segments, duration, translations) ส่งเข้า bridge ครบ."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    segs = [
+        SimpleNamespace(start=0.0, end=4.0,
+                        text="สวัสดีครับ วันนี้จะมาพูดเรื่องนิสัย",
+                        avg_logprob=-0.4, no_speech_prob=0.05,
+                        compression_ratio=1.2),
+        SimpleNamespace(start=4.0, end=8.0, text="ติดติดติด มันค่าย",   # bug #45 B
+                        avg_logprob=-0.3, no_speech_prob=0.1,
+                        compression_ratio=1.5),
+        SimpleNamespace(start=8.0, end=9.0, text="ขอบคุณค่ะ ขอบคุณค่ะ",  # bug #44
+                        avg_logprob=-0.3, no_speech_prob=0.1,
+                        compression_ratio=1.1),
+    ]
+    calls: list = []
+
+    class FakeEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def transcribe(self, path, *, video_id, duration_seconds):
+            calls.append((str(path), video_id, duration_seconds))
+            return SimpleNamespace(language="th", segments=segs)
+
+    monkeypatch.setattr("app.transcription.whisper_engine.WhisperEngine", FakeEngine)
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._locked_language = "th"
+    # _translate_enabled = False (ค่า default): เทสต์นี้โฟกัส gate/payload;
+    # เส้น translation ของ full pass ทดสอบแยกใน test_full_pass_translate_*
+
+    results: list = []
+    statuses: list[str] = []
+    page._bridge.fullpass_result.connect(results.append)
+    page._bridge.fullpass_status.connect(statuses.append)
+    page._run_full_pass(Path("x.wav"), 9.0)
+
+    assert len(results) == 1 and statuses                    # มีสถานะระหว่างทำ
+    out_segs, dur, trans = results[0]
+    assert dur == 9.0 and trans == {}                        # ไม่ได้เปิดแปล
+    assert out_segs == [(0.0, 4.0, "สวัสดีครับ วันนี้จะมาพูดเรื่องนิสัย")]
+    assert calls == [("x.wav", "record-full", 9.0)]          # call ทั้งไฟล์ครั้งเดียว
+
+
+def test_full_pass_falls_back_on_engine_error(qapp, monkeypatch):
+    """bug #45 A: full pass ล้มเหลว -> emit fullpass_error (GUI คงฉบับ realtime)."""
+    from pathlib import Path
+
+    from app.ui.record_page import RecordPage
+
+    class BrokenEngine:
+        def __init__(self, opts):
+            pass
+
+        def transcribe(self, path, **kw):
+            raise RuntimeError("model corrupted")
+
+    monkeypatch.setattr("app.transcription.whisper_engine.WhisperEngine", BrokenEngine)
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+
+    errs: list[str] = []
+    results: list = []
+    page._bridge.fullpass_error.connect(errs.append)
+    page._bridge.fullpass_result.connect(results.append)
+    page._run_full_pass(Path("x.wav"), 9.0)
+
+    assert results == []
+    assert len(errs) == 1 and "model corrupted" in errs[0]
+
+
+def test_full_pass_result_updates_gui_state(qapp, monkeypatch):
+    """bug #45 A: slot แทนที่ _segments/_translations + rebuild transcript view."""
+    from app.ui.record_page import RecordPage
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    # ของเดิม (ฉบับ realtime) ต้องถูกแทนทั้งหมด
+    page._segments = [(0.0, 5.0, "ข้อความ realtime เดิม")]
+    page._translations[(0.0, 5.0)] = "old"
+
+    page._on_fullpass_result(([(1.0, 4.0, "ฉบับเต็มสะอาด")], 12.0,
+                              {(1.0, 4.0): "clean full"}))
+    assert page._segments == [(1.0, 4.0, "ฉบับเต็มสะอาด")]
+    assert page._translations == {(1.0, 4.0): "clean full"}
+    assert page._recorded_duration == 12.0
+    text = page.transcript.toPlainText()
+    assert "ฉบับเต็มสะอาด" in text and "realtime เดิม" not in text
+    assert "clean full" in text and "old" not in text
+
+
+def test_full_pass_translate_stops_on_non_transient(qapp, monkeypatch):
+    """bug #45 A: แปลฉบับเต็ม — auth error = หยุดทันที + รายงานครั้งเดียว
+    (กติกาเดียวกับ _run_translation; ไม่มี fallback ข้าม provider)."""
+    from app.core.errors import ProviderAuthError
+    from app.ui.record_page import RecordPage
+
+    class AuthFail:
+        def __init__(self, provider):
+            self.calls = 0
+
+        async def translate(self, text, target):
+            self.calls += 1
+            raise ProviderAuthError("HTTP 401")
+
+    created: list = []
+
+    class Counting(AuthFail):
+        def __init__(self, provider):
+            super().__init__(provider)
+            created.append(self)
+
+    monkeypatch.setattr("app.providers.manager.create_provider",
+                        lambda cfg: object())
+    monkeypatch.setattr("app.translation.service.TranslationService", Counting)
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._translate_lang_choice = "en"
+
+    errs: list[str] = []
+    page._bridge.translation_error.connect(errs.append)
+    out = page._full_pass_translate([(0.0, 4.0, "ท่อนหนึ่ง"), (4.0, 8.0, "ท่อนสอง")])
+
+    assert out == {}                          # ไม่มีท่อนไหนแปลสำเร็จ
+    assert len(errs) == 1 and "API key" in errs[0]
+    assert created[0].calls == 1              # non-transient -> ไม่ retry ท่อนที่ 2

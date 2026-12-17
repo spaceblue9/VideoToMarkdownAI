@@ -4,14 +4,14 @@
 
 > เอกสารนี้เขียนเพื่อ: (ก) มนุษย์อ่านเพื่อเข้าใจภาพรวม (ข) **AI/developer อ่านเพื่อเรียนรู้ระบบและแก้ไขต่อยอดได้ทันที** — ส่วน "สำหรับ AI" ด้านล่างคือแผนที่อ่านโค้ด + convention ที่ห้ามละเมิด + prompt template สำหรับสั่งงาน
 
-สถานะ: v0.1.0 — build เป็น Windows exe ได้แล้วและติดตั้งใช้งานจริง (field-verified) | ดู `TASK_STATUS.md` (สถานะทุก task) และ `docs/TEST_REPORT.md` (หลักฐานทดสอบจริง: **331 passed + 4 skipped**)
+สถานะ: v0.1.0 — build เป็น Windows exe ได้แล้วและติดตั้งใช้งานจริง (field-verified) | ดู `TASK_STATUS.md` (สถานะทุก task) และ `docs/TEST_REPORT.md` (หลักฐานทดสอบจริง: **417 passed + 4 skipped**)
 
 ---
 
 ## 1. ความสามารถหลัก
 
 - นำเข้าวิดีโอ MP4 (ไฟล์เดี่ยว/หลายไฟล์/โฟลเดอร์) พร้อมตรวจ duplicate
-- ถอดเสียง (STT) ด้วย faster-whisper `small` (CPU int8) — เสียง/ไฟล์วิดีโอไม่ออกนอกเครื่อง; ผู้ใช้เลือกโมเดลจากที่ติดตั้งในเครื่องได้ที่ Settings (การ์ด STT) — Round 2; **Round 3: หน้า Record อัดเสียงจากลำโพง (WASAPI loopback ผ่าน `pyaudiowpatch`) + realtime transcription ช่วงละ ~5 วินาที + บันทึก .wav/.md**; **Round 4: แปล realtime บนหน้า Record (opt-in + badge ปลายทาง + gate cloud 2 ชั้น — ส่งเฉพาะข้อความ ไม่ส่งไฟล์เสียง)**
+- ถอดเสียง (STT) ด้วย faster-whisper `small` (CPU int8) — เสียง/ไฟล์วิดีโอไม่ออกนอกเครื่อง; ผู้ใช้เลือกโมเดลจากที่ติดตั้งในเครื่องได้ที่ Settings (การ์ด STT) — Round 2; **Round 3: หน้า Record อัดเสียงจากลำโพง (WASAPI loopback ผ่าน `pyaudiowpatch`) + realtime transcription ช่วงละ ~5 วินาที + บันทึก .wav/.md**; **Round 4: แปล realtime บนหน้า Record (opt-in + badge ปลายทาง + gate cloud 2 ชั้น — ส่งเฉพาะข้อความ ไม่ส่งไฟล์เสียง)**; **บั๊ก #45: Record ถอดสรุปฉบับเต็ม (full-pass ทั้งเซสชัน pass เดียว) อัตโนมัติหลังกด Stop แทนฉบับ realtime + สำเนา .wav ไว้ถาวร**
 - สตรีมเสียงเป็นช่วง + VAD (Silero) → transcript แบบ timestamp ต่อ segment
 - สรุปเป็นภาษาไทย: ภาพรวม + บท (chapters) + ศัพท์สำคัญ — validator ปฏิเสธ timestamp/segment id ที่โมเดล "แต่งขึ้นเอง"
 - Export เป็น Markdown (UTF-8, YAML frontmatter, **atomic write** — ไม่เขียนทับเงียบๆ)
@@ -155,7 +155,7 @@ docs/             ARCHITECTURE, ASSUMPTIONS, SECURITY, TEST_REPORT, CLEAN_MACHIN
 ## 6. Testing
 
 ```powershell
-.\.venv\Scripts\python -m pytest          # ~335 tests (331 passed + 4 skipped — skip 3 คือ registration tests
+.\.venv\Scripts\python -m pytest          # ~421 tests (417 passed + 4 skipped — skip 3 คือ registration tests
                                           # ข้ามโดย design บนเครื่องที่ลงทะเบียน videomd:// จริง)
 .\.venv\Scripts\python -m pytest tests\unit\test_markdown_preview_tools.py   # เทสต์ไฟล์เดียว
 ```

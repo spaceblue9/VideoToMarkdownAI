@@ -18,6 +18,14 @@ Architecture (หลักฐาน spike 2026-12-15 + บั๊ก #31):
   ตัดท่อนเพลง/ไม่ชัด/สคริปต์แปลกปลอม (stats จาก faster-whisper → Segment)
 - translation worker: error transient (TLS/network) retry ท่อนละ 2s/5s —
   server restart ชั่วคราวไม่ตายทั้งเซสชันอีก; error TLS มีคำชี้แนะ CA bundle
+
+บั๊ก #45 (2026-12-17): คุณภาพฉบับเต็มของหน้า Record
+- A full-pass: กด Stop แล้วถอดเสียงทั้งเซสชันใน pass เดียว (แพทเทิร์นเดียวกับ
+  Queue ที่ผู้ใช้ยืนยันแล้วว่าครบถ้วนกว่า) แทนที่ฉบับ realtime ใน GUI + export
+- B repeated_unit: จับคำไทยสั้นที่วนซ้ำ ("ติดติดติด" — normalize ตัดสระแล้ว
+  เหลือหน่วย < min_unit หลบตรวจทั้งข้อความ) — ตรวจรายคำ + คำเดิม >= 3 ครั้ง
+- C auto-save .wav: สำเนาไฟล์เสียงไว้ถาวร (output_dir หรือ recordings ใน
+  appdata) เผื่อวินิจฉัยคุณภาพเสียงอัดในอนาคต
 """
 from __future__ import annotations
 
@@ -168,13 +176,33 @@ def repeated_unit(text: str, min_unit: int = 3) -> bool:
     บั๊ก #44: hallucination แบบเพลง/เสียงค้างมักวนคำสั้น (เช่น "ขอบคุณค่ะ"
     x2-3 ต่อท่อน) — ตรวจแบบ exact-periodic ก่อน ไม่ต้องพึ่ง stats;
     ข้อความที่ซ้ำแบบมีคำแทรก (gzip compression_ratio) จัดการที่ gate ต่อ
+
+    บั๊ก #45 B: ตรวจทั้งข้อความจับคำไทยสั้นไม่ได้ — normalize ตัดสระ/การันต์
+    (Mn) ทิ้ง "ติด" เหลือ "ตด" (2 ตัว < min_unit 3) และคำซ้ำอยู่กลางประโยค
+    ("ติดติดติด มันค่าย" — evidence manual check 2026-12-17) จึงตรวจเพิ่ม 2 ทาง:
+    (ก) หน่วยเดิมซ้ำ >= 3 ครั้งภายในคำเดียว (min_unit 2 ต่อ token)
+    (ข) คำเดิม (> 1 อักษรดิบ) ปรากฏ >= 3 ครั้งในประโยคเดียวกัน
     """
     norm = RepeatGuard._normalize(text)
     n = len(norm)
-    if n < min_unit * 2:
-        return False
-    return any(n % u == 0 and norm == norm[:u] * (n // u)
-               for u in range(min_unit, n // 2 + 1))
+    if (n >= min_unit * 2
+            and any(n % u == 0 and norm == norm[:u] * (n // u)
+                    for u in range(min_unit, n // 2 + 1))):
+        return True
+    # --- bug #45 B: ตรวจรายคำ ---
+    counts: dict[str, int] = {}
+    for tok in text.split():
+        tnorm = RepeatGuard._normalize(tok)
+        m = len(tnorm)
+        if m >= 4 and any(m % u == 0 and m // u >= 3 and tnorm == tnorm[:u] * (m // u)
+                          for u in range(2, m // 3 + 1)):
+            return True
+        raw = tok.lower()
+        if len(raw) >= 2:
+            counts[raw] = counts.get(raw, 0) + 1
+            if counts[raw] >= 3:
+                return True
+    return False
 
 
 class SegmentGate:
@@ -317,6 +345,31 @@ def build_transcript_markdown(segments: list[tuple[float, float, str]],
     return "\n".join(lines) + "\n"
 
 
+def auto_save_record_wav(wav_path: Path, output_dir: str, stamp: str) -> Path | None:
+    """บั๊ก #45 C: สำเนา .wav ของเซสชันไว้ที่ถาวรโดยอัตโนมัติ (pure-ish — test ได้).
+
+    เหตุผล: เสียงอัดผ่าน loopback คุณภาพขึ้นกับเครื่องที่เล่น และตอนวินิจฉัย
+    ปัญหา STT ในอนาคตเราต้อง re-probe เสียงเดิม — แต่ไฟล์เดิมอยู่ใน temp dir
+    ที่ถูกลบเมื่อปิด app (ผู้ใช้ต้องกด "บันทึกไฟล์เสียง" ทุกครั้งซึ่งมักลืม)
+
+    บันทึกที่ cfg.output_dir ถ้าตั้งไว้ ไม่งั้น %LOCALAPPDATA%\\VideoToMarkdownAI
+    \\recordings\\ — ความล้มเหลว (disk full/no permission) คืน None ไม่ interrupt
+    การอัด/ถอดเสียง
+    """
+    try:
+        if output_dir and output_dir.strip():
+            dest_dir = Path(output_dir.strip())
+        else:
+            from ..core.config import app_data_dir
+            dest_dir = app_data_dir() / "recordings"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"record_{stamp}.wav"
+        dest.write_bytes(wav_path.read_bytes())
+        return dest
+    except OSError:
+        return None
+
+
 class _RecordBridge(QtCore.QObject):
     """Worker thread -> GUI thread: level meter, segment, สถานะจบ, error (bug #31 pattern)."""
 
@@ -327,6 +380,11 @@ class _RecordBridge(QtCore.QObject):
     translation = QtCore.Signal(float, float, str)   # Round 4: start, end, translated
     translation_error = QtCore.Signal(str)          # Round 4: fail_once -> หยุดแปล (ไม่ spam)
     stt_info = QtCore.Signal(str)                   # บั๊ก #43: สถานะ gate/ภาษา (เปลี่ยนเมื่อไหร่ค่อย emit)
+    # บั๊ก #45: full-pass ท้ายเซสชัน + auto-save wav
+    fullpass_status = QtCore.Signal(str)            # สถานะระหว่างสรุปฉบับเต็ม
+    fullpass_result = QtCore.Signal(object)         # payload: (segments, duration, translations)
+    fullpass_error = QtCore.Signal(str)             # ฉบับเต็มล้มเหลว -> คงฉบับ realtime
+    auto_saved = QtCore.Signal(str)                 # path .wav ที่ save อัตโนมัติแล้ว
 
 
 class RecordPage(QtWidgets.QWidget):
@@ -341,6 +399,10 @@ class RecordPage(QtWidgets.QWidget):
         self._bridge.translation.connect(self._on_translation)
         self._bridge.translation_error.connect(self._on_translation_error)
         self._bridge.stt_info.connect(self._on_stt_info)
+        self._bridge.fullpass_status.connect(self._on_fullpass_status)
+        self._bridge.fullpass_result.connect(self._on_fullpass_result)
+        self._bridge.fullpass_error.connect(self._on_fullpass_error)
+        self._bridge.auto_saved.connect(self._on_auto_saved)
 
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -354,6 +416,12 @@ class RecordPage(QtWidgets.QWidget):
         self._translate_thread: threading.Thread | None = None
         self._translate_enabled = False
         self._translate_lang_choice = LANG_CHOICE_AUTO
+        # บั๊ก #45: สถานะ full-pass ท้ายเซสชัน — _stt_engine/_locked_language
+        # ถูก set โดย worker thread (อ่านได้หลัง join = happens-before ปลอดภัย)
+        self._stt_engine = None
+        self._locked_language = ""
+        self._fullpass_error = ""
+        self._auto_saved_path = ""
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 24)
@@ -522,6 +590,11 @@ class RecordPage(QtWidgets.QWidget):
         # Round 4: snapshot สถานะแปลตอนเริ่ม (คอนโทรลล็อกระหว่างอัด — ค่าไม่เปลี่ยนกลางทาง)
         self._translate_enabled = self.translate_check.isChecked()
         self._translate_lang_choice = self.translate_lang.currentData() or LANG_CHOICE_AUTO
+        # บั๊ก #45: รีเซ็ตสถานะ full-pass/wav ของเซสชันก่อน
+        self._stt_engine = None
+        self._locked_language = ""
+        self._fullpass_error = ""
+        self._auto_saved_path = ""
         while not self._translate_queue.empty():
             self._translate_queue.get_nowait()
         self.set_running(True)
@@ -587,6 +660,14 @@ class RecordPage(QtWidgets.QWidget):
             self._stt_stop.set()
             stt.join(timeout=300)
             self._recorded_duration = duration
+            # บั๊ก #45 C: สำเนา .wav ไว้ถาวรเผื่อวินิจฉัย (worker thread — ไม่แตะ widget)
+            saved = auto_save_record_wav(wav_path, self.cfg.output_dir,
+                                         time.strftime("%Y%m%d_%H%M%S"))
+            if saved is not None:
+                self._bridge.auto_saved.emit(str(saved))
+            # บั๊ก #45 A: สรุปฉบับเต็ม pass เดียว (ก่อน recorder_done เพื่อให้
+            # GUI แสดงสถานะครบแล้วค่อย enable ปุ่มบันทึก)
+            self._run_full_pass(wav_path, duration)
             self._bridge.recorder_done.emit(str(wav_path), duration)
         except Exception as e:
             self._stt_stop.set()
@@ -607,6 +688,9 @@ class RecordPage(QtWidgets.QWidget):
         except Exception:
             self._finish_translation_queue()
             return
+        # บั๊ก #45 A: เก็บ engine ไว้ให้ full-pass ท้ายเซสชันใช้ต่อ
+        # (โมเดลโหลดแล้ว + ภาษาถูก lock ในเซสชันนี้แล้ว — thread เดิม join แล้วจึงปลอดภัย)
+        self._stt_engine = engine
         context = ""  # Round 4.1: initial_prompt ต่อเนื่องข้ามหน้าต่าง STT
         guard = RepeatGuard()  # บั๊ก #42: ตัด hallucination loop (ข้อความซ้ำข้ามหน้าต่าง)
         # บั๊ก #43: ผู้ใช้ระบุภาษาไว้ (stt_language) = ล็อกตั้งแต่ต้น; "" = auto -> ล็อกเอง
@@ -662,7 +746,125 @@ class RecordPage(QtWidgets.QWidget):
             if info != last_info:
                 last_info = info
                 self._bridge.stt_info.emit(info)
+        # บั๊ก #45 A: ภาษาที่ล็อกทั้งเซสชัน -> full-pass ใช้บังคับ engine ด้วย
+        self._locked_language = gate.locked_language
         self._finish_translation_queue()
+
+    def _run_full_pass(self, wav_path: Path, duration: float):
+        """บั๊ก #45 A: หลังอัดจบ ถอดเสียงทั้งเซสชันใน pass เดียวแทนฉบับ realtime.
+
+        อาการที่แก้ (manual check 2026-12-17): เส้นทาง realtime ถอดแยกหน้าต่าง 5 วิ
+        + เสียงผ่าน loopback → บางท่อนเพี้ยน ("charter" กลายเป็นคำไทย) ทั้งที่ probe
+        ไฟล์ต้นฉบับได้ข้อความสะอาด — full pass แบบเดียวกับ Queue (ผู้ใช้ยืนยันว่า
+        "ได้ใจความครบถ้วนกว่า") ให้ฉบับที่สะอาดกว่ามาแทนใน GUI + export
+
+        - ใช้ engine จาก thread STT ถ้ามี (โหลดแล้ว + language lock ค้าง);
+          ไม่มี (STT engine fail ตั้งแต่ต้น) → สร้างใหม่ด้วยภาษาที่ล็อก
+        - ผ่าน SegmentGate + RepeatGuard ชุดเดียวกับ realtime (logic เดิมที่ test แล้ว)
+        - เปิดแปล realtime ไว้ → แปลฉบับเต็มซ้ำด้วย (กติกา transient retry เดิม;
+          ไม่มี fallback ข้าม provider — AC-10)
+        - error → emit fullpass_error: GUI คงฉบับ realtime ไว้ (ไม่มีข้อมูลหาย)
+        """
+        from ..transcription.whisper_engine import STTOptions, WhisperEngine
+
+        self._bridge.fullpass_status.emit(
+            "กำลังสรุปฉบับเต็ม: ถอดเสียงทั้งเซสชันใน pass เดียว "
+            "(ใช้เวลาระดับเดียวกับตอนอัด — ข้อความจะเปลี่ยนเป็นฉบับสะอาดเมื่อเสร็จ)")
+        engine = self._stt_engine
+        if engine is None:
+            try:
+                engine = WhisperEngine(STTOptions(
+                    model=self.cfg.stt_model,
+                    device=self.cfg.stt_device,
+                    compute_type=self.cfg.stt_compute_type,
+                    language=self._locked_language or self.cfg.stt_language,
+                    vad=self.cfg.stt_vad,
+                ))
+            except Exception as e:
+                self._bridge.fullpass_error.emit(f"สร้าง engine STT ไม่ได้: {e}")
+                return
+        try:
+            t = engine.transcribe(wav_path, video_id="record-full",
+                                  duration_seconds=duration)
+        except Exception as e:
+            self._bridge.fullpass_error.emit(str(e))
+            return
+        gate = SegmentGate(language=self._locked_language)
+        guard = RepeatGuard()
+        segs: list[tuple[float, float, str]] = []
+        for seg in t.segments:
+            if not seg.text.strip():
+                continue
+            if not gate.keep(seg.text, getattr(seg, "avg_logprob", None),
+                             getattr(seg, "no_speech_prob", None),
+                             getattr(seg, "compression_ratio", None)):
+                continue
+            if not guard.accept(seg.text):
+                continue
+            segs.append((seg.start, seg.end, seg.text))
+        translations: dict[tuple[float, float], str] = {}
+        if self._translate_enabled:
+            translations = self._full_pass_translate(segs)
+        self._bridge.fullpass_result.emit((segs, duration, translations))
+
+    def _full_pass_translate(self,
+                             segs: list[tuple[float, float, str]]
+                             ) -> dict[tuple[float, float], str]:
+        """บั๊ก #45 A: แปลท่อนของฉบับ full-pass (กติกาเดียวกับ _run_translation).
+
+        คืน map (start, end) -> คำแปลเฉพาะท่อนที่แปลสำเร็จ; error ไม่ transient
+        หรือ transient ติดต่อกันครบ limits → หยุดแปลที่เหลือ (การถอดเสียงไม่กระทบ)
+        """
+        import asyncio
+
+        from ..providers.manager import create_provider
+        from ..translation.service import (
+            MAX_TRANSIENT_CONSECUTIVE,
+            TRANSIENT_RETRY_DELAYS,
+            TranslationService,
+            describe_translation_error,
+            is_transient_translation_error,
+            resolve_target_lang,
+        )
+
+        try:
+            service = TranslationService(create_provider(self.cfg.provider))
+        except Exception as e:
+            self._bridge.translation_error.emit(f"แปลฉบับเต็ม: สร้าง provider ไม่ได้: {e}")
+            return {}
+        out: dict[tuple[float, float], str] = {}
+        failed = False
+        consecutive = 0
+        for start, end, text in segs:
+            if failed:
+                break
+            last_err: Exception | None = None
+            attempt = 0
+            while True:
+                try:
+                    target = resolve_target_lang(text, self._translate_lang_choice)
+                    tr = asyncio.run(service.translate(text, target))
+                    if tr:
+                        out[(start, end)] = tr
+                    last_err = None
+                    break
+                except Exception as e:
+                    if (is_transient_translation_error(e)
+                            and attempt < len(TRANSIENT_RETRY_DELAYS)):
+                        attempt += 1
+                        last_err = e
+                        time.sleep(TRANSIENT_RETRY_DELAYS[attempt - 1])
+                        continue
+                    last_err = e
+                    break
+            if last_err is not None:
+                consecutive += 1
+                if (not is_transient_translation_error(last_err)
+                        or consecutive >= MAX_TRANSIENT_CONSECUTIVE):
+                    failed = True
+                    self._bridge.translation_error.emit(
+                        describe_translation_error(last_err))
+        return out
 
     def _finish_translation_queue(self):
         """ส่ง sentinel ให้ translation thread — ต้องถูกเรียกทุก exit path ของ STT."""
@@ -763,14 +965,49 @@ class RecordPage(QtWidgets.QWidget):
         """บั๊ก #43: สถานะ gate — ภาษาที่ล็อก + จำนวนท่อนที่ตัด (อัปเดตเอง)."""
         self.stt_info.setText(text)
 
+    def _on_fullpass_status(self, text: str):
+        """บั๊ก #45 A: สถานะระหว่างสรุปฉบับเต็ม (แสดงแทนสถานะ 'กำลังถอด backlog')."""
+        self.status_label.setText(text)
+
+    def _on_fullpass_result(self, payload):
+        """บั๊ก #45 A: แทนที่ transcript realtime ด้วยฉบับ full-pass (GUI + export)."""
+        segs, duration, translations = payload
+        self._segments = list(segs)
+        self._translations = dict(translations)
+        if duration:
+            self._recorded_duration = duration
+        self.transcript.clear()
+        for start, end, text in segs:
+            self.transcript.appendPlainText(
+                f"[{format_timestamp(start)} → {format_timestamp(end)}] {text}")
+            tr = translations.get((start, end))
+            if tr:
+                self.transcript.appendPlainText(f"        ⟶ {tr}")
+
+    def _on_fullpass_error(self, msg: str):
+        """บั๊ก #45 A: ฉบับเต็มล้มเหลว — คงฉบับ realtime; errors จะต่อท้ายสถานะจบ."""
+        self._fullpass_error = msg
+        self.status_label.setText(
+            f"สรุปฉบับเต็มไม่สำเร็จ: {msg} — แสดงฉบับ realtime แทน")
+
+    def _on_auto_saved(self, path: str):
+        """บั๊ก #45 C: จด path .wav ที่ save อัตโนมัติ (แสดงในสถานะตอนอัดเสร็จ)."""
+        self._auto_saved_path = path
+
     def _on_error(self, msg: str):
         self._finish_ui(f"อัดไม่สำเร็จ: {msg}", error=True)
 
     def _on_done(self, wav_path: str, duration: float):
         self._recorded_wav = Path(wav_path)
         self._recorded_duration = duration
-        self._finish_ui(f"อัดเสร็จ ({format_timestamp(duration)}) — บันทึกไฟล์เสียงหรือ Transcript ได้",
-                        error=False)
+        msg = (f"อัดเสร็จ ({format_timestamp(duration)}) — "
+               "บันทึกไฟล์เสียงหรือ Transcript ได้")
+        # บั๊ก #45: ต่อท้ายผลพลอยได้ของ post-processing ให้ผู้ใช้เห็นครบในที่เดียว
+        if self._fullpass_error:
+            msg += f"\nหมายเหตุ: สรุปฉบับเต็มไม่สำเร็จ ({self._fullpass_error}) — แสดงฉบับ realtime"
+        if self._auto_saved_path:
+            msg += f"\nบันทึกเสียงอัตโนมัติไว้ที่: {self._auto_saved_path}"
+        self._finish_ui(msg, error=False)
 
     def _finish_ui(self, status: str, error: bool):
         self._timer.stop()

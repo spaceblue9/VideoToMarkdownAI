@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed — บั๊ก #45: Record คุณภาพฉบับเต็ม — full-pass ท้ายเซสชัน + คำสั้นซ้ำ + auto-save .wav (2026-12-17)
+- ผู้ใช้ manual check #44 (`output-program/transcript.md` 17/12): อาการเดิมของ #42/#43/#44 หายหมด (ไม่มี loop วนซ้ำ, ไม่มีจีนปน) แต่เหลือ: (ก) "ติดติดติด มันค่าย" — คำสั้นซ้ำ หลบ `repeated_unit` เพราะ normalize ตัดสระ (Mn) แล้ว "ติด" เหลือ "ตด" 2 ตัว < min_unit 3 และซ้ำกลางประโยค (ตรวจทั้งข้อความไม่ผ่าน); (ข) ข้อความเพี้ยนจากเสียงพูดจริง — พิสูจน์ว่าไม่ได้เกิดจากเพลง: probe ไฟล์ต้นฉบับ region เดียวกัน (02:10–03:35) ได้ข้อความสะอาด (logprob -0.12..-0.16) แต่เส้นทาง realtime (หน้าต่าง 5 วิ + เสียง loopback) เพี้ยน
+- ผู้ใช้ approve ขอบเขต A+B+C (ปิด #43/#44 พร้อมกัน — อาการเดิมหายแล้ว)
+- แก้ A — **full-pass ท้ายเซสชัน**: กด Stop แล้ว `_run_full_pass()` ถอดเสียงทั้งไฟล์ใน pass เดียว (แพทเทิร์นเดียวกับ Queue ที่ผู้ใช้ยืนยันแล้วว่า "ได้ใจความครบถ้วนกว่า") → แทนที่ฉบับ realtime ทั้งใน GUI และ export; reuse engine จาก thread STT (โมเดลโหลดแล้ว + language lock ค้าง) ผ่าน `SegmentGate`/`RepeatGuard` ชุดเดิม; ถ้าเปิด "แปล realtime" ไว้ จะแปลฉบับเต็มซ้ำด้วย (transient retry กติกาเดิม, ไม่มี fallback ข้าม provider — AC-10); bridge signals ใหม่ `fullpass_status/fullpass_result/fullpass_error` (bug #31 pattern); full pass ล้มเหลว → คงฉบับ realtime ไว้ + แจ้งในสถานะ (ไม่มีข้อมูลหาย)
+- แก้ B — **repeated_unit รายคำ**: เพิ่มตรวจ (1) หน่วยเดิมซ้ำ ≥3 ครั้งภายในคำเดียว (min_unit 2 ต่อ token — จับ "ตดตดตด" จาก "ติดติดติด") และ (2) คำเดิม (>1 อักษรดิบ) ปรากฏ ≥3 ครั้งในประโยค; ตรวจทั้งข้อความแบบเดิมไม่เปลี่ยน (เทสต์ #44 ผ่านหมด)
+- แก้ C — **auto-save .wav**: `auto_save_record_wav()` สำเนาไฟล์เสียงอัตโนมัติไป `cfg.output_dir` (fallback `%LOCALAPPDATA%\VideoToMarkdownAI\recordings\record_<timestamp>.wav`) — เผื่อวินิจฉัยคุณภาพเสียงอัดในอนาคต (ไฟล์เดิมอยู่ใน temp ถูกลบเมื่อปิด app); ล้มเหลว = ข้ามเงียบ ไม่ interrupt การอัด
+- regression 7 (`test_round4_translation.py` รวม 44): repeated_unit คำสั้น (evidence จริง + false-positive guard), gate drops short repeats, auto-save (output_dir/fallback/ไฟล์หาย), full-pass flow (gate+payload), full-pass error fallback, GUI replace state, full-pass translate stops-fast → suite **417 passed + 4 skipped** (421 collected)
+
 ### Fixed — บั๊ก #44: Record hallucination ภาษาไทยวนซ้ำ ("ขอบคุณค่ะ" ×2-3 ต่อท่อน) (2026-12-15)
 - ผู้ใช้ manual check #43 พบ (screenshot): #43 ทำงานครบ (ล็อก th, ตัด 15 ท่อน, ไม่มีจีนปน) แต่ท่อนจากเสียงเพลง/BGM ยังเพี้ยนเป็นคำไทยวนซ้ำ + ประโยคเพี้ยน
 - Probe หลักฐาน: เสียงเงียบ digital = 0 segments ทั้ง VAD on/off (ไม่ใช่ปัญหา VAD/เงียบ); ถอด region จริงของวิดีโอ → บรรยายจริง logprob -0.12..-0.16, compression_ratio สูงสุด 2.39 → ของเพี้ยนเกิดจาก Whisper hallucinate บนเสียงดนตรี + chain ข้ามหน้าต่าง escape RepeatGuard เดิม (ratio แบบ containment = 2n/(m+n) ≈ 0.67 < 0.85)
