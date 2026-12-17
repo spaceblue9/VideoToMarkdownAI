@@ -50,3 +50,16 @@ def test_build_script_collects_faster_whisper_data():
     assert re.search(r'"--collect-data",\s*"faster_whisper"', text), (
         "build_windows.ps1 ขาด --collect-data faster_whisper → "
         "exe ที่ build จะไม่มี silero_vad_v6.onnx (บั๊ก #32)")
+
+
+def test_selftest_rejects_incompatible_audio_decoder(monkeypatch):
+    """#53: imports succeed with PyAV 19 but decoding fails; release gate must catch it."""
+    import faster_whisper.audio
+
+    from app.main import _run_selftest
+
+    def incompatible(*args, **kwargs):
+        raise TypeError("open() got an unexpected keyword argument 'metadata_errors'")
+
+    monkeypatch.setattr(faster_whisper.audio, "decode_audio", incompatible)
+    assert _run_selftest() == 1

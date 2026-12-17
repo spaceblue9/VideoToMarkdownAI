@@ -4,11 +4,19 @@
 
 > เอกสารนี้เขียนเพื่อ: (ก) มนุษย์อ่านเพื่อเข้าใจภาพรวม (ข) **AI/developer อ่านเพื่อเรียนรู้ระบบและแก้ไขต่อยอดได้ทันที** — ส่วน "สำหรับ AI" ด้านล่างคือแผนที่อ่านโค้ด + convention ที่ห้ามละเมิด + prompt template สำหรับสั่งงาน
 
-สถานะ: v0.1.0 — build เป็น Windows exe ได้แล้วและติดตั้งใช้งานจริง (field-verified) | ดู `TASK_STATUS.md` (สถานะทุก task) และ `docs/TEST_REPORT.md` (หลักฐานทดสอบจริง: **417 passed + 4 skipped**)
+สถานะ: v0.1.0 — Windows desktop app | รอบปรับปรุง 17/12/2026: **523 passed + 1 skipped**; ประวัติ field verification เดิมและสถานะ build/owner acceptance รอบใหม่ดู `TASK_STATUS.md` และ `docs/TEST_REPORT.md`
 
 ---
 
 ## 1. ความสามารถหลัก
+
+เพิ่มพื้นที่ทำงาน: ซ่อน/แสดง sidebar ด้วยปุ่มด้านบนพื้นที่ทำงานหรือ Ctrl+B, ฟอนต์เล็กมาก/เล็กเพิ่มอีก 2 ระดับที่ Settings → การแสดงผล, เปิดหน้าต่างหลักแบบ maximized อัตโนมัติ; #54 แก้ status bar อยู่นอกพื้นที่จอหลัง toggle ด้วย scroll viewport และแยกวิธีนำเข้าไฟล์ในเครื่อง/ลิงก์ YouTube เป็นทางเลือก ดูภาพ docs/screenshots-import-flow/
+
+หน้าตาปัจจุบัน: Little Paper / cute pastel — สมุดโทนครีม เมนูสติกเกอร์ 6 สี ตรากระดาษพับวาดเอง และปุ่มมิ้นต์ ดู [แนวคิดและแหล่งอ้างอิง](docs/LITTLE_PAPER_DESIGN.md) กับภาพ `docs/screenshots-little-paper/` (ผลรอบก่อนด้านล่างเป็นประวัติ)
+
+รอบหน้าตา Premium UI (17/12/2026 ตอนค่ำ): sidebar navy/indigo พร้อมไอคอน, ปุ่มหลักมีไอคอน, toolbar เอกสารขนาดเล็กพร้อม tooltip, ชื่อไฟล์กระชับ; ภาพตัวอย่าง `docs/screenshots-premium/` ผลล่าสุด 520 passed, 4 skipped (จำนวน skip เพิ่มเพราะป้องกันแก้ protocol ที่ลงทะเบียนไว้) build/installed selftest และ native startup ผ่าน รายละเอียด plan.md และ TEST_REPORT
+
+ปรับปรุง UI/ประสิทธิภาพ 17/12/2026: เมนูไทย, การ์ดตรวจไฟล์ก่อนนำเข้า, ค้นหา/กรองคิว, รักษางานที่เลือกหลัง refresh, ลดสร้าง widget ซ้ำ และแก้ dependency PyAV 19 ที่ไม่เข้ากับ faster-whisper 1.2.1 — ผลวิเคราะห์/ภาพ/ขอบเขตหลักฐานดู [docs/UI_REVIEW_2026-12-17.md](docs/UI_REVIEW_2026-12-17.md) และ [plan.md](plan.md)
 
 - นำเข้าวิดีโอ/เสียง (MP4, WAV, MP3, M4A, AAC, FLAC, OGG, OPUS, WMA, WEBM — ไฟล์เดี่ยว/หลายไฟล์/โฟลเดอร์; **ไฟล์ .wav/.mp3 จากหน้า Record นำเข้าได้โดยตรง ไม่ต้องแปลง**) พร้อมตรวจ duplicate
 - **ลิงก์ YouTube → Markdown (ฟีเจอร์ #50)**: วางลิงก์ในหน้า Import → ดาวน์โหลดด้วย `yt-dlp` (เสียงล้วน bestaudio ไม่ re-encode / หรือ bestvideo+bestaudio merge mp4 เมื่อติ๊ก "รวมวิดีโอ" สำหรับ Vision) → ไฟล์เข้า pending อัตโนมัติ → ถอด/สรุปตาม pipeline เดิม; URL allowlist ปิดเฉพาะ host YouTube (host ปลอมถูกปฏิเสธ), cancel + progress %/ความเร็ว/ETA, error ภาษาไทย (private/age/region/membership), CLI `--url`; ข้อจำกัด v1: ไม่มี cookies (คลิป login/age ไม่รองรับ), playlist ดึงคลิปเดียว — รายละเอียดใน MANUAL §2a
@@ -73,6 +81,15 @@ python -m app.main --open-url "videomd://open?id=...&t=..."  # protocol handler
 
 ### 3.3 คำสั่งที่บังคับใช้หลังทุกการแก้ไข
 
+บน checkout นี้ `.venv` เดิมอ้าง Python 3.13 ของบัญชีเก่า ให้ใช้ `.venv\runtime312\Scripts\python.exe` (Python 3.12.3) แทนในคำสั่งด้านล่าง ไม่ลบ environment เก่า กำหนด `av>=16.1,<19` ไว้ใน pyproject เพื่อป้องกันการติดตั้งคู่รุ่นที่ถอดรหัสเสียงไม่ได้
+
+สร้างแพ็กเกจแยกโดยรักษา dist เดิม:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -PythonExe D:\VideoToMarkdownAI\.venv\runtime312\Scripts\python.exe -BuildTag ui-20261217
+# ผลลัพธ์ dist\ui-20261217\VideoToMarkdownAI\VideoToMarkdownAI.exe
+```
+
 ```powershell
 $env:PYTHONIOENCODING='utf-8'
 .\.venv\Scripts\python -m pytest                          # ห้ามใส่ -q ซ้ำ (pyproject มี addopts="-q" อยู่แล้ว)
@@ -136,10 +153,10 @@ docs/             ARCHITECTURE, ASSUMPTIONS, SECURITY, TEST_REPORT, CLEAN_MACHIN
 
 | อะไร | ที่ไหน |
 |---|---|
-| Config | `%APPDATA%\VideoToMarkdownAI\config.yaml` (ไม่มี secret) |
+| Config | `%LOCALAPPDATA%\VideoToMarkdownAI\config.json` (ไม่มี secret) |
 | API key | Windows Credential Manager เท่านั้น (`scripts\set_provider_key.py`) |
-| SQLite DB (queue/jobs) | `%APPDATA%\VideoToMarkdownAI\` |
-| Log | `%APPDATA%\VideoToMarkdownAI\logs\app.log` (ไม่ log เนื้อหา transcript) |
+| SQLite DB (queue/jobs) | `%LOCALAPPDATA%\VideoToMarkdownAI\videomd.db` |
+| Log | `%LOCALAPPDATA%\VideoToMarkdownAI\logs\app.log` (ไม่ log เนื้อหา transcript) |
 | Output .md | โฟลเดอร์ที่ผู้ใช้เลือก (default `output\`) |
 
 ## 5. Security & Privacy (กติกาห้ามละเมิด)
@@ -156,9 +173,8 @@ docs/             ARCHITECTURE, ASSUMPTIONS, SECURITY, TEST_REPORT, CLEAN_MACHIN
 ## 6. Testing
 
 ```powershell
-.\.venv\Scripts\python -m pytest          # ~421 tests (417 passed + 4 skipped — skip 3 คือ registration tests
-                                          # ข้ามโดย design บนเครื่องที่ลงทะเบียน videomd:// จริง)
-.\.venv\Scripts\python -m pytest tests\unit\test_markdown_preview_tools.py   # เทสต์ไฟล์เดียว
+.\.venv\runtime312\Scripts\python -m pytest          # รอบนี้ 523 passed + 1 skipped
+.\.venv\runtime312\Scripts\python -m pytest tests\unit\test_markdown_preview_tools.py
 ```
 
 - Mock provider (`app/providers/mock.py`) = deterministic tests; GUI reject mock เสมอ
@@ -175,7 +191,7 @@ docs/             ARCHITECTURE, ASSUMPTIONS, SECURITY, TEST_REPORT, CLEAN_MACHIN
 5. **Cross-thread**: worker thread ห้ามแตะ widget — marshal ผ่าน QObject Signal (`_RefreshBridge` pattern)
 6. **PySide6 6.12 quirks**: scoped enums เท่านั้น (`QtWidgets.QMessageBox.StandardButton.Yes`); `QTextBrowser.setHtml(html)` รับ arg เดียว ไม่มี `setBaseUrl` (relative image → resolve เป็น file URL ใน renderer ด้วย `base_dir`); QRunnable ไม่มี `.start` — ใช้ `QThreadPool.globalInstance().start()`
 7. **เขียนไฟล์ยาวเป็นชิ้นเล็กๆ** (write ครั้งเดียวใหญ่มากเคยโดน output token limit กลาง file)
-8. **บั๊กใหม่ = เลขถัดไป** (ปัจจุบัน #1–#33 ปิดหมด → ถัดไป **#34**) + regression test + บันทึกใน `docs/TEST_REPORT.md` §6 + `TASK_STATUS.md`
+8. **บั๊กใหม่ = เลขถัดไป** (ล่าสุด #55 → ถัดไป **#56**) + regression test + บันทึกใน `docs/TEST_REPORT.md` §6 + `TASK_STATUS.md`
 9. **พิสูจน์ก่อนอ้างว่าเสร็จ** — เทสต์ต้องรันจริง มี output จริง; ผู้ใช้รัน exe ที่ติดตั้ง → ทุก fix ต้อง rebuild + reinstall + copy model + relaunch (ดู 3.1/3.3)
 10. **ไฟล์สำคัญที่แตะบ่อย**: `app/ui/main_window.py` (nav/bridge), `app/ui/markdown_preview.py` (renderer+UI), `app/core/pipeline.py` (orchestrator), `app/core/queue_worker.py`, `app/storage/db.py`
 
@@ -198,7 +214,7 @@ docs/             ARCHITECTURE, ASSUMPTIONS, SECURITY, TEST_REPORT, CLEAN_MACHIN
 ### 9.1 แก้บั๊ก (bug fix)
 
 ```
-แก้บั๊ก #NN ของ VideoToMarkdownAI (D:\VideoToMarkdownAI — ไม่ใช่ git repo):
+แก้บั๊ก #NN ของ VideoToMarkdownAI (D:\VideoToMarkdownAI — ตรวจ git status ก่อนแก้):
 อาการ: <อธิบายสิ่งที่ผู้ใช้เจอ + screenshot/log ถ้ามี>
 ขั้นตอนทำตาม convention ใน README.md §7:
 1) หาต้นเหตุจากโค้ดจริง (อ่านไฟล์ที่เกี่ยวข้องก่อนแก้)

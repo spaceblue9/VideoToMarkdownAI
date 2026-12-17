@@ -9,19 +9,12 @@ from ..core.config import AppConfig
 from ..storage.db import Database
 from ..storage.job_repository import JobRepository
 from ..storage.video_repository import VideoRepository
+from .theme import ROW_ACTIVE, STATE_COLORS, TEXT
 
 STATE_TH = {
     "queued": "รอทำงาน", "probing": "กำลังตรวจไฟล์", "extracting": "กำลังดึงเสียง",
     "transcribing": "กำลังถอดเสียง", "summarizing": "กำลังสรุป", "rendering": "กำลังสร้าง Markdown",
     "completed": "เสร็จ", "failed": "ล้มเหลว", "cancelled": "ยกเลิก", "paused": "หยุดชั่วคราว",
-}
-
-# สี pastel ตามสถานะ (คอลัมน์สถานะ) — เขียว=เสร็จ, แดง=ล้มเหลว, น้ำเงิน=กำลังรัน
-STATE_COLORS = {
-    "queued": "#6B5A96", "probing": "#3E6FB8", "extracting": "#3E6FB8",
-    "transcribing": "#3E6FB8", "summarizing": "#3E6FB8", "rendering": "#3E6FB8",
-    "completed": "#2E7D5F", "failed": "#B4485D", "cancelled": "#8A8194",
-    "paused": "#A9762F",
 }
 
 # สถานะที่ถือว่า "กำลังรัน" — แถวนั้นจะ tint พื้น + ปุ่ม Start/Retry จะปิด
@@ -55,6 +48,10 @@ class QueuePage(QtWidgets.QWidget):
         self.jobs = JobRepository(self.db)
         self.videos = VideoRepository(self.db)
         self._worker = None
+        self._job_ids = []
+        self._job_states = []
+        self._row_snapshots = {}
+        self._search_texts = []
         # A2 (Re-run): job ที่ผู้ใช้ยืนยันให้เขียนทับ output เดิม —
         # set นี้ถูกแชร์กับ QueueWorker ตัวที่รันอยู่ (อ่านต่อ job)
         self._rerun_overwrite: set = set()
@@ -71,7 +68,28 @@ class QueuePage(QtWidgets.QWidget):
         self.status_line.setObjectName("hint")
         lay.addWidget(h)
         lay.addWidget(self.status_line)
+        self.summary = QtWidgets.QLabel()
+        self.summary.setObjectName("summary")
+        self.summary.setWordWrap(True)
+        lay.addWidget(self.summary)
+        filters = QtWidgets.QHBoxLayout()
+        self.search = QtWidgets.QLineEdit()
+        self.search.setPlaceholderText("ค้นหาชื่อไฟล์ / โมเดล / ข้อผิดพลาด…")
+        self.search.setAccessibleName("ค้นหาคิวงาน")
+        self.search.setClearButtonEnabled(True)
+        self.state_filter = QtWidgets.QComboBox()
+        self.state_filter.setAccessibleName("กรองสถานะงาน")
+        self.state_filter.addItem("ทุกสถานะ", "")
+        self.state_filter.addItem("กำลังทำงาน", "running")
+        for state in ("queued", "completed", "failed", "cancelled", "paused"):
+            self.state_filter.addItem(STATE_TH[state], state)
+        filters.addWidget(self.search, 1)
+        filters.addWidget(self.state_filter)
+        lay.addLayout(filters)
         self.table = QtWidgets.QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(
+            ["รหัสงาน", "ไฟล์ต้นฉบับ", "สถานะ", "ความคืบหน้า", "AI / โมเดล", "รายละเอียด", "ไฟล์ผลลัพธ์"])
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setObjectName("queueTable")
         self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
@@ -79,10 +97,17 @@ class QueuePage(QtWidgets.QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.horizontalHeader().setHighlightSections(False)
-        for i, w in enumerate((80, 240, 110, 130, 280, 300, 120)):
+        for i, w in enumerate((85, 230, 140, 125, 180, 220, 200)):
             self.table.setColumnWidth(i, w)
+        self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.itemSelectionChanged.connect(self._update_buttons)
         lay.addWidget(self.table, 1)
+        self.empty_hint = QtWidgets.QLabel()
+        self.empty_hint.setObjectName("hint")
+        self.empty_hint.setWordWrap(True)
+        lay.addWidget(self.empty_hint)
+        self.search.textChanged.connect(self._apply_filters)
+        self.state_filter.currentIndexChanged.connect(self._apply_filters)
 
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
@@ -100,11 +125,15 @@ class QueuePage(QtWidgets.QWidget):
         self.btn_delete.setObjectName("danger")
         self.btn_open = QtWidgets.QPushButton("เปิด output")
         self.btn_open_video = QtWidgets.QPushButton("เปิดวิดีโอ")
-        for b in (self.btn_refresh, self.btn_start, self.btn_cancel, self.btn_retry,
-                  self.btn_rerun, self.btn_delete, self.btn_open, self.btn_open_video):
+        for b in (self.btn_start, self.btn_retry, self.btn_refresh):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
+        actions = QtWidgets.QGridLayout()
+        for i, b in enumerate((self.btn_open, self.btn_open_video, self.btn_rerun,
+                                self.btn_cancel, self.btn_delete)):
+            actions.addWidget(b, i // 3, i % 3)
+        lay.addLayout(actions)
 
         self.btn_refresh.clicked.connect(self.refresh)
         self.btn_start.clicked.connect(self._start_pending)
@@ -123,42 +152,58 @@ class QueuePage(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------
     def refresh(self):
+        selected = self._selected_job()
+        scroll = self.table.verticalScrollBar().value()
         jobs = self.jobs.list_all()
         videos = {v.video_id: v for v in self.videos.all()}
-        self.table.setRowCount(len(jobs))
-        self._job_ids = []
-        self._job_states = []
+        ids = [j.job_id for j in jobs]
+        changed_structure = ids != self._job_ids
+        blocker = QtCore.QSignalBlocker(self.table)
+        self.table.setUpdatesEnabled(False)
+        if changed_structure:
+            self.table.clearContents()
+            self.table.setRowCount(len(jobs))
+            self._row_snapshots.clear()
+        self._job_ids = ids
+        self._job_states = [j.state for j in jobs]
+        self._search_texts = []
         running: tuple[str, str, int] | None = None  # (fname, state, pct)
         for r, j in enumerate(jobs):
             v = videos.get(j.video_id)
             fname = Path(v.file_path).name if v else j.video_id
             is_running = j.state in RUN_STATES
-            pct = int(round(j.progress * 100))
+            pct = max(0, min(100, int(round(j.progress * 100))))
             # บั๊ก #33: job เก่าจากคิว GUI ไม่มี provider/model (NULL) →
             # เดิมแสดงแค่ "/" ชวนเข้าใจผิด → แสดง "ไม่ระบุ" แทน
             prov_model = "/".join(x for x in (j.provider_id, j.model_id) if x) or "ไม่ระบุ"
+            error = " ".join(x for x in (j.error_code, j.error_message) if x)
             cells = [
                 j.job_id[-8:], fname, STATE_TH.get(j.state, j.state), "",
-                prov_model,
-                (j.error_code or "") + (f" {j.error_message or ''}"[:80]),
-                "",
+                prov_model, error[:80], Path(j.output_path).name if j.output_path else "",
             ]
-            for c, text in enumerate(cells):
-                item = QtWidgets.QTableWidgetItem(str(text))
-                if c == 2:  # สถานะ — ตัดสีตาม state
-                    item.setForeground(QtGui.QBrush(QtGui.QColor(STATE_COLORS.get(j.state, "#3F3654"))))
-                if is_running:  # แถวที่กำลังรัน — tint พื้นให้เห็นชัดจากไกล
-                    item.setBackground(QtGui.QBrush(QtGui.QColor("#EFE9F8")))
-                self.table.setItem(r, c, item)
-            # คอลัมน์ Progress = progress bar จริง (ผู้ใช้ขอเห็น bar/% ระหว่างรัน)
-            bar = QtWidgets.QProgressBar()
-            bar.setRange(0, 100)
-            bar.setValue(max(0, min(100, pct)))
-            bar.setFormat(f"{pct}%")
-            bar.setTextVisible(True)
-            self.table.setCellWidget(r, 3, bar)
-            self._job_ids.append(j.job_id)
-            self._job_states.append(j.state)
+            tooltips = [j.job_id, v.file_path if v else fname, cells[2], "",
+                        prov_model, error, j.output_path or ""]
+            self._search_texts.append(" ".join(tooltips).casefold())
+            snapshot = (tuple(cells), tuple(tooltips), j.state, pct)
+            if self._row_snapshots.get(j.job_id) != snapshot:
+                for c, text in enumerate(cells):
+                    item = self.table.item(r, c)
+                    if item is None:
+                        item = QtWidgets.QTableWidgetItem()
+                        self.table.setItem(r, c, item)
+                    item.setText(str(text))
+                    item.setToolTip(tooltips[c])
+                    if c == 2:
+                        item.setForeground(QtGui.QBrush(QtGui.QColor(STATE_COLORS.get(j.state, TEXT))))
+                    item.setBackground(QtGui.QBrush(QtGui.QColor(ROW_ACTIVE)) if is_running else QtGui.QBrush())
+                bar = self.table.cellWidget(r, 3)
+                if bar is None:
+                    bar = QtWidgets.QProgressBar()
+                    bar.setRange(0, 100)
+                    self.table.setCellWidget(r, 3, bar)
+                bar.setValue(pct)
+                bar.setFormat(f"{pct}%")
+                self._row_snapshots[j.job_id] = snapshot
             if is_running and running is None:
                 running = (fname, j.state, pct)
         if running:
@@ -166,6 +211,37 @@ class QueuePage(QtWidgets.QWidget):
                 f"กำลังทำงาน: {running[0]} — {STATE_TH.get(running[1], running[1])} {running[2]}%")
         else:
             self.status_line.setText(_DEFAULT_HINT)
+        self.summary.setText(
+            f"ทั้งหมด {len(jobs)}  ·  รอ {self._job_states.count('queued')}  ·  "
+            f"กำลังทำ {sum(s in RUN_STATES for s in self._job_states)}  ·  "
+            f"เสร็จ {self._job_states.count('completed')}  ·  ล้มเหลว {self._job_states.count('failed')}")
+        if changed_structure:
+            self.table.clearSelection()
+            self.table.setCurrentCell(-1, -1)
+            if selected in ids:
+                self.table.setCurrentCell(ids.index(selected), 0)
+        del blocker
+        self._apply_filters()
+        self.table.verticalScrollBar().setValue(scroll)
+        self.table.setUpdatesEnabled(True)
+        self._update_buttons()
+
+    def _apply_filters(self, *_):
+        query = self.search.text().strip().casefold()
+        state = self.state_filter.currentData()
+        visible = 0
+        for row, job_state in enumerate(self._job_states):
+            matches_state = not state or job_state == state or (state == "running" and job_state in RUN_STATES)
+            show = matches_state and query in self._search_texts[row]
+            self.table.setRowHidden(row, not show)
+            visible += bool(show)
+        if self.table.currentRow() >= 0 and self.table.isRowHidden(self.table.currentRow()):
+            self.table.clearSelection()
+            self.table.setCurrentCell(-1, -1)
+        self.empty_hint.setText(
+            "ยังไม่มีงาน — ไปที่ นำเข้า เลือกไฟล์ แล้วกดเพิ่มเข้า Queue" if not self._job_ids
+            else "ไม่พบงานที่ตรงกัน — ล้างคำค้นหรือเลือกทุกสถานะ" if not visible
+            else f"แสดง {visible} จาก {len(self._job_ids)} งาน · เลือกแถวก่อนใช้ปุ่มด้านล่าง")
         self._update_buttons()
 
     def _update_buttons(self):
@@ -175,7 +251,7 @@ class QueuePage(QtWidgets.QWidget):
         running = any(not w.wait_finished(0) for w in self._active_workers)
         self.btn_start.setEnabled(not running)
         self.btn_retry.setEnabled(not running)
-        sel = 0 <= self.table.currentRow() < len(getattr(self, "_job_ids", []))
+        sel = self._selected_job() is not None
         self.btn_cancel.setEnabled(sel)
         self.btn_delete.setEnabled(sel)
         self.btn_open.setEnabled(sel)
@@ -188,7 +264,8 @@ class QueuePage(QtWidgets.QWidget):
 
     def _selected_job(self) -> str | None:
         r = self.table.currentRow()
-        if 0 <= r < len(getattr(self, "_job_ids", [])):
+        if (self.table.selectionModel().hasSelection() and not self.table.isRowHidden(r)
+                and 0 <= r < len(getattr(self, "_job_ids", []))):
             return self._job_ids[r]
         return None
 

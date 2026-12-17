@@ -3,12 +3,28 @@ from __future__ import annotations
 
 import logging
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core.config import AppConfig
 from ..providers.manager import create_provider, known_provider_ids
 
 log = logging.getLogger(__name__)
+
+
+class _PageStack(QtWidgets.QStackedWidget):
+    """Only the active page determines scroll bounds, not hidden tall pages."""
+    def __init__(self):
+        super().__init__()
+        self.layout().setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetNoConstraint)
+        self.currentChanged.connect(self.updateGeometry)
+
+    def minimumSizeHint(self):
+        page = self.currentWidget()
+        return page.minimumSizeHint() if page else QtCore.QSize(0, 0)
+
+    def sizeHint(self):
+        page = self.currentWidget()
+        return page.sizeHint() if page else QtCore.QSize(0, 0)
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -18,44 +34,82 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowTitle("Video to Markdown AI — แปลงวิดีโอเป็น Markdown")
         self.resize(1200, 760)
         from . import theme
+        from .icons import decorate_buttons, icon
+        from .paper_details import PaperMark, StickerNavigation
 
         app = QtWidgets.QApplication.instance()
         if app is not None:
             # บั๊ก #38: ต้องตั้งบน QApplication (font + re-apply QSS ที่มี font-size)
             theme.apply_font_scale(app, self.cfg.ui_font_scale)
 
-        splitter = QtWidgets.QSplitter(self)
-        splitter.setHandleWidth(6)
-        self.setCentralWidget(splitter)
+        container = QtWidgets.QWidget()
+        self.setCentralWidget(container)
+        shell = QtWidgets.QHBoxLayout(container)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
 
         # sidebar: brand header + nav (pastel panel)
-        side = QtWidgets.QWidget()
+        side = self.sidebar = QtWidgets.QWidget()
         side.setObjectName("sidepanel")
-        side.setMaximumWidth(230)
-        side.setMinimumWidth(200)
+        side.setFixedWidth(244)
         slay = QtWidgets.QVBoxLayout(side)
-        slay.setContentsMargins(14, 18, 14, 14)
+        slay.setContentsMargins(18, 24, 18, 20)
         slay.setSpacing(2)
-        brand = QtWidgets.QLabel("Video to Markdown AI")
+        slay.addWidget(PaperMark())
+        slay.addSpacing(9)
+        brand = QtWidgets.QLabel("Video to Markdown")
         brand.setObjectName("brandTitle")
         sub = QtWidgets.QLabel("แปลงวิดีโอเป็น Markdown")
         sub.setObjectName("brandSub")
         slay.addWidget(brand)
         slay.addWidget(sub)
-        slay.addSpacing(14)
+        slay.addSpacing(12)
+        caption = QtWidgets.QLabel("สมุดของฉัน")
+        caption.setObjectName("navCaption")
+        slay.addWidget(caption)
 
         self.nav = QtWidgets.QListWidget()
         self.nav.setObjectName("sidenav")
+        self.nav.setItemDelegate(StickerNavigation(self.nav))
+        self.nav.setMouseTracking(True)
         self.nav.setFrameShape(QtWidgets.QFrame.NoFrame)
-        for item in ("Import", "Record", "Queue", "Completed", "Settings", "About"):
-            li = QtWidgets.QListWidgetItem(item)
+        for label, english in (("นำเข้า", "Import"), ("อัดเสียง", "Record"),
+                               ("คิวงาน", "Queue"), ("อ่านเอกสาร", "Completed"),
+                               ("ตั้งค่า", "Settings"), ("เกี่ยวกับ", "About")):
+            li = QtWidgets.QListWidgetItem(label)
+            li.setToolTip(f"{label} ({english})")
             self.nav.addItem(li)
+        self.nav.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         slay.addWidget(self.nav, 1)
-        splitter.addWidget(side)
+        note = QtWidgets.QLabel("เก็บเสียงไว้ใกล้ตัว\nถอดเสียงภายในเครื่องของคุณ")
+        note.setObjectName("sidebarNote")
+        slay.addWidget(note)
+        shell.addWidget(side)
 
-        self.stack = QtWidgets.QStackedWidget()
-        splitter.addWidget(self.stack)
-        splitter.setStretchFactor(1, 1)
+        workspace = QtWidgets.QWidget()
+        workspace_layout = QtWidgets.QVBoxLayout(workspace)
+        workspace_layout.setContentsMargins(0, 0, 0, 0)
+        workspace_layout.setSpacing(0)
+        self.workspace_header = QtWidgets.QWidget()
+        header_layout = QtWidgets.QHBoxLayout(self.workspace_header)
+        header_layout.setContentsMargins(16, 6, 16, 0)
+        self.btn_sidebar = QtWidgets.QToolButton()
+        self.btn_sidebar.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_sidebar.setIcon(icon("queue"))
+        self.btn_sidebar.setCheckable(True)
+        self.btn_sidebar.setChecked(True)
+        header_layout.addWidget(self.btn_sidebar)
+        header_layout.addStretch(1)
+        workspace_layout.addWidget(self.workspace_header)
+        # Long/large-font pages scroll inside this viewport instead of growing
+        # the native maximized window and pushing its status bar off screen.
+        self.content_scroll = QtWidgets.QScrollArea()
+        self.content_scroll.setWidgetResizable(True)
+        self.content_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        self.stack = _PageStack()
+        self.content_scroll.setWidget(self.stack)
+        workspace_layout.addWidget(self.content_scroll, 1)
+        shell.addWidget(workspace, 1)
 
         from .import_dialog import ImportPage
         from .markdown_preview import PreviewPage
@@ -73,6 +127,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for page in (self.import_page, self.record_page, self.queue_page, self.preview_page,
                      self.settings_page, self.about_page):
             self.stack.addWidget(page)
+        decorate_buttons(self)
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
 
@@ -82,6 +137,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.queue_page.open_video.connect(self._on_open_video)
 
         self.statusBar().showMessage("พร้อม — STT ทำงาน local; การสรุปผ่าน provider ที่ตั้งค่าไว้")
+        self.statusBar().setSizeGripEnabled(False)
+        self.btn_sidebar.toggled.connect(self._set_sidebar_visible)
+        self.sidebar_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Ctrl+B"), self)
+        self.sidebar_shortcut.activated.connect(self.btn_sidebar.toggle)
+        self._set_sidebar_visible(True)
+
+    def _set_sidebar_visible(self, visible: bool):
+        self.sidebar.setVisible(visible)
+        self.centralWidget().layout().activate()
+        action = "ซ่อนเมนู" if visible else "แสดงเมนู"
+        self.btn_sidebar.setText(action)
+        self.btn_sidebar.setToolTip(f"{action}ด้านข้าง (Ctrl+B)")
+        self.btn_sidebar.setAccessibleName(f"{action}ด้านข้าง")
 
     def _make_about(self) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
@@ -92,6 +160,7 @@ class MainWindow(QtWidgets.QMainWindow):
         h1.setObjectName("h1")
         sub = QtWidgets.QLabel("แปลงวิดีโอ/เสียงเป็น Markdown สรุปภาษาไทย พร้อม timestamp ที่เปิดวิดีโอได้")
         sub.setObjectName("hint")
+        sub.setWordWrap(True)
         lay.addWidget(h1)
         lay.addWidget(sub)
         lay.addSpacing(8)
@@ -175,7 +244,7 @@ class MainWindow(QtWidgets.QMainWindow):
     @QtCore.Slot()
     def _on_job_enqueued(self):
         self.queue_page.refresh()
-        self.nav.setCurrentRow(1)
+        self.nav.setCurrentRow(self.stack.indexOf(self.queue_page))
 
     @QtCore.Slot(str)
     def _on_open_output(self, path: str):

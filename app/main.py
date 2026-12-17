@@ -110,6 +110,27 @@ def _run_selftest() -> int:
         except Exception as e:  # noqa: BLE001 — selftest reports everything
             ok = False
             print(f"FAIL import {name}: {e}")
+    # #53: importing faster-whisper is insufficient when PyAV's API changes.
+    # Decode synthetic silence without loading a model or accessing the network.
+    try:
+        import io
+        import wave
+
+        from faster_whisper.audio import decode_audio
+
+        sample = io.BytesIO()
+        with wave.open(sample, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(b"\x00\x00" * 1600)
+        sample.seek(0)
+        if not len(decode_audio(sample)):
+            raise RuntimeError("audio decoder returned no samples")
+        print("OK   audio decode (faster-whisper / PyAV)")
+    except Exception as e:
+        ok = False
+        print(f"FAIL audio decode: {e}")
     root = resource_root()
     for label, p in [
         ("template", root / "templates" / "default_th.md.j2"),
@@ -224,7 +245,7 @@ def _run_gui(log) -> int:
 
     cfg = AppConfig.load()
     win = MainWindow(cfg)
-    win.show()
+    win.showMaximized()
     return app.exec()
 
 

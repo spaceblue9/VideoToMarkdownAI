@@ -27,7 +27,8 @@ PROVIDER_DEFAULTS = {
 
 class ProviderSettingsPage(QtWidgets.QWidget):
     # A4: ขนาดฟอนต์ทั้งแอป (Meetily มี font size selector ใน Preferences)
-    FONT_SCALE_CHOICES = ((1.0, "ปกติ"), (1.15, "ใหญ่"), (1.3, "ใหญ่ขึ้น"), (1.5, "ใหญ่มาก"))
+    FONT_SCALE_CHOICES = ((0.8, "เล็กมาก"), (0.9, "เล็ก"), (1.0, "ปกติ"),
+                          (1.15, "ใหญ่"), (1.3, "ใหญ่ขึ้น"), (1.5, "ใหญ่มาก"))
 
     def __init__(self, cfg: AppConfig):
         super().__init__()
@@ -40,6 +41,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         hint = QtWidgets.QLabel(
             "API key เก็บใน Windows Credential Manager เท่านั้น — ไม่อยู่ใน config/log/export")
         hint.setObjectName("hint")
+        hint.setWordWrap(True)
         outer.addWidget(h)
         outer.addWidget(hint)
 
@@ -73,6 +75,7 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         self.font_scale.setCurrentIndex(best)
         fhint = QtWidgets.QLabel("เปลี่ยนทันทีทั้งแอป — บันทึกอัตโนมัติ (มีผลกับหน้าต่างถัดไปด้วย)")
         fhint.setObjectName("hint")
+        fhint.setWordWrap(True)
         frow.addWidget(self.font_scale)
         frow.addWidget(fhint)
         frow.addStretch(1)

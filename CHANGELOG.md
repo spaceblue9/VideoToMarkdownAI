@@ -4,6 +4,41 @@
 
 ## [Unreleased]
 
+### Fixed — #55 Preview ว่างหลังคลิกลิงก์วิดีโอ (2026-12-17)
+- ปิด QTextBrowser.openLinks เพื่อไม่ให้ Qt นำทางไป videomd:// หลังจาก anchorClicked เปิด player ผ่าน handler แล้ว (เดิมเกิด No document และล้าง Preview)
+- คงเนื้อหา Preview, ตำแหน่งอ่าน และ Markdown draft ไว้เมื่อเปิดลิงก์ ทั้งกรณี player สำเร็จและล้มเหลว โดยยังใช้ handler ตรวจ URI เดิม
+- Regression คลิกจริง 2 เคส ผ่านบน native Qt Windows; full suite 533 passed/4 skipped, ruff/encoding ผ่าน
+
+### Fixed — #54 status bar หลังซ่อนเมนู / Import alternatives (2026-12-17)
+- ย้ายปุ่มซ่อน/แสดงเมนูไป header ด้านบน และให้หน้าเนื้อหาเลื่อนใน QScrollArea เพื่อไม่ให้ความสูงขั้นต่ำของหน้าไปขยายหน้าต่าง native จน status bar อยู่นอกจอขณะ maximized
+- Import แยกแท็บไฟล์ในเครื่อง/ลิงก์ YouTube พร้อมข้อความเลือกอย่างใดอย่างหนึ่ง ไม่แสดง file picker ในเส้นทาง YouTube และแยกรายการของแต่ละวิธีเมื่อสลับแท็บ
+- ดาวน์โหลด YouTube เสร็จตรวจรายการและส่งเข้าคิวได้โดยไม่เลือกไฟล์ซ้ำ; ล็อก source ขณะดาวน์โหลด; drag/drop ไฟล์สลับกลับโหมดไฟล์อย่างชัดเจน
+
+### Added — Workspace controls (2026-12-17)
+- ปุ่มซ่อน/แสดง sidebar ที่มุมล่างขวา และ Ctrl+B ปุ่มเปิดกลับอยู่นอก sidebar เสมอ ไม่เปลี่ยนหน้า/เนื้อหาที่แก้ไข
+- ขนาดฟอนต์เล็กมาก (0.8) และเล็ก (0.9) ก่อนปกติ คงค่าตัวเลขเดิมของขนาดอื่นเพื่อไม่เปลี่ยนความหมาย config
+- เปิด GUI หลักแบบ maximized อัตโนมัติ โดยยังมี title bar/taskbar
+
+### Improved — Little Paper / Cute Pastel (2026-12-17)
+- ออกแบบธีมใหม่เป็นสมุดบันทึกโทนครีม พร้อมเมนูสติกเกอร์สองบรรทัดและ badge 6 สี ตรากระดาษพับ/คลื่นเสียงวาดด้วย QPainter
+- ปุ่มหลักมิ้นต์ แท็บเหลืองนวล การ์ดนำเข้าสีพีช/เหลือง/มิ้นต์ และหน้ากระดาษอ่านขอบมิ้นต์แยกจากต้นฉบับแก้ไขขอบพีช
+- สีตัวอักษรและระยะห่างหัวเรื่องใน Markdown preview เข้าชุดกับธีมอุ่น; คงเนื้อหาและเครื่องมือเดิม
+- ค้นคว้า Craft/Things/Amie และบันทึกเหตุผลการออกแบบที่ docs/LITTLE_PAPER_DESIGN.md; ภาพฟอนต์ปกติ/ใหญ่ที่ docs/screenshots-little-paper/
+- pytest 520 passed, 4 skipped; ruff ผ่าน; encoding guard 0
+
+### Improved — Premium workspace UI (2026-12-17 ตอนค่ำ)
+- Sidebar navy/indigo พร้อมไอคอนทุกเมนู, การ์ดขาวและสีข้อความอ่านชัด ปรับโครงหน้าต่างให้ sidebar กว้างคงที่โดยไม่มีช่องว่างจาก splitter
+- ปุ่มคำสั่งหลักมีไอคอนวาดด้วย QPainter รองรับ DPI และสถานะ disabled โดยไม่ต้องติดตั้ง icon font หรือโหลดไฟล์ภายนอก
+- หน้าเอกสารมีหัวเรื่องและ action ด้านบน ชื่อไฟล์กระชับพร้อม tooltip พาธเต็ม; toolbar อ่าน/แทรกเปลี่ยนเป็นไอคอนแถวเดียว โดยยังคงเครื่องมือเดิมและการยืนยันเขียนทับครบ
+- หลักฐานภาพฟอนต์ปกติ/ใหญ่: docs/screenshots-premium/; pytest 520 passed, 4 skipped (registration 3 ข้อป้องกันแก้ registry ของเครื่อง + player absence 1 ข้อ), ruff ผ่าน, encoding guard 0
+
+### Improved — หน้าตา การใช้งาน และการรีเฟรชคิว (2026-12-17)
+- เมนูไทยพร้อม tooltip อังกฤษ, Import เป็นการ์ดพร้อมรายการไฟล์และล้างรายการ, ปุ่มเพิ่มงานบอกจำนวนและปิดเมื่อไม่มีไฟล์
+- Queue: หัวตารางอ่านอย่างเดียว, สรุปจำนวนงาน, ค้นหา/กรองสถานะ, tooltip error เต็ม, ปุ่มหลายแถว และคง selection ตาม job_id/ตำแหน่งเลื่อนหลัง refresh
+- #51 แก้นำเข้าแล้วไป Record แทน Queue; #52 ลดการสร้าง cell/progress bar ซ้ำและป้องกันเลือกผิดงานเมื่อรายการเปลี่ยน; #53 จำกัด av>=16.1,<19 และ selftest ทดลอง decode เสียงเพื่อจับ dependency ที่เข้ากันไม่ได้
+- Preview จัดเครื่องมือหลายแถว, Record จำกัดความกว้างชื่ออุปกรณ์และตัดบรรทัดสถานะ, Settings/About ตัดบรรทัดข้อความยาว, สีปุ่มหลักและข้อความรองอ่านชัดขึ้น
+- Build รองรับ PythonExe/BuildTag เพื่อใช้ environment ใหม่และเก็บแพ็กเกจเดิม รายละเอียดผลจริง: docs/UI_REVIEW_2026-12-17.md และ docs/TEST_REPORT.md
+
 ### Added — ฟีเจอร์ #50: Import — วางลิงก์ YouTube → ดาวน์โหลด → Markdown (2026-12-17)
 - บริบท: ผู้ใช้ขอ "ใส่ link youtube แล้วแปลงเป็นไฟล์ markdown"; ผลวิเคราะห์: โค้ด YouTube ไม่มีในโปรเจกต์, `yt-dlp` มีใน `.venv` แล้วแต่ไม่อยู่ใน pyproject, ffmpeg ที่ bundle ใช้ร่วมกันได้ผ่าน `ffmpeg_location`, จุดต่อเข้าระบบ = ไฟล์ดาวน์โหลดเข้า `pending` ของ ImportPage → `videos.register` + `jobs.create` → Queue รัน pipeline เดิม (ไม่แตะ pipeline/queue เลย)
 - A (`app/media/youtube.py` ใหม่): `validate_youtube_url` — allowlist host ปิด {youtube.com, www, m, music.youtube.com, youtu.be, www.youtu.be} (host ปลอมแบบ suffix trick `youtube.com.evil.com` และ userinfo trick ถูกปฏิเสธ; ยอม schemeless ได้), `download_youtube` — yt-dlp Python API + ffmpeg จาก bundle, ค่าเริ่มต้นเสียงล้วน `bestaudio/best` ไม่ re-encode (ได้ .webm/opus หรือ .m4a), `with_video=True` → `bestvideo*+bestaudio` merge เป็น .mp4 สำหรับ Vision, `noplaylist=True` (playlist ดึงคลิปเดียว — v1), cancel ผ่าน progress hook, error map ภาษาไทย (`YoutubeDownloadError` code `E_YT_DOWNLOAD`: private / unavailable / region-locked / age-restricted / members-only / unsupported URL), ไฟล์ชื่อ `ชื่อคลิป [id].ext` → `<output_dir>/downloads` (fallback `%LOCALAPPDATA%\VideoToMarkdownAI\downloads`); `.webm` เพิ่มเข้า allowlist ใน `formats.py` (#49); `yt-dlp>=2026.1` เข้า pyproject + selftest

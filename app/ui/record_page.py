@@ -514,6 +514,8 @@ class RecordPage(QtWidgets.QWidget):
         row_dev = QtWidgets.QHBoxLayout()
         row_dev.addWidget(QtWidgets.QLabel("แหล่งเสียง (loopback):"))
         self.device_combo = QtWidgets.QComboBox()
+        self.device_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.device_combo.setMinimumContentsLength(20)
         self.btn_refresh = QtWidgets.QPushButton("รีเฟรช")
         self.btn_refresh.clicked.connect(self.refresh_devices)
         row_dev.addWidget(self.device_combo, 1)
@@ -555,6 +557,7 @@ class RecordPage(QtWidgets.QWidget):
         # สถานะการถอดเสียงค้าง (bug #41): Stop แล้ว STT ยังถอด backlog ต่อ
         self.status_label = QtWidgets.QLabel("")
         self.status_label.setObjectName("hint")
+        self.status_label.setWordWrap(True)
         cl.addWidget(self.status_label)
         lay.addWidget(card)
 

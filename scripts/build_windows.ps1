@@ -18,14 +18,17 @@
 param(
     [switch]$IncludeModel,   # bundle tools\models\faster-whisper-small (~464MB)
     [switch]$Console,        # build with console (CLI diagnostics) instead of --windowed
-    [switch]$SkipSmokeTest
+    [switch]$SkipSmokeTest,
+    [string]$PythonExe = "",
+    [ValidatePattern('^[A-Za-z0-9_-]*$')]
+    [string]$BuildTag = ""
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$py = Join-Path $root ".venv\Scripts\python.exe"
+$py = if ($PythonExe) { $PythonExe } else { Join-Path $root ".venv\Scripts\python.exe" }
 if (-not (Test-Path $py)) { throw "not found: $py (create .venv first)" }
 $entry = Join-Path $root "entry_videomd.py"
 if (-not (Test-Path $entry)) { throw "not found: $entry" }
@@ -43,10 +46,21 @@ $pyi = & $py -m PyInstaller --version 2>$null
 if (-not $?) { throw "PyInstaller not available in .venv" }
 Write-Output "PyInstaller $pyi"
 
-# --- clean previous build ---
-foreach ($d in @("build", "dist")) {
-    $p = Join-Path $root $d
-    if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+# A tagged build preserves existing packages and uses an isolated work directory.
+$workRoot = Join-Path $root "build"
+$distRoot = Join-Path $root "dist"
+if ($BuildTag) {
+    $workRoot = Join-Path $workRoot $BuildTag
+    $distRoot = Join-Path $distRoot $BuildTag
+}
+foreach ($target in @($workRoot, $distRoot)) {
+    $resolvedTarget = [IO.Path]::GetFullPath($target)
+    $safePrefix = [IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+    if (-not $resolvedTarget.StartsWith($safePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Build target is outside workspace: $resolvedTarget"
+    }
+    if (Test-Path -LiteralPath $resolvedTarget) { Remove-Item -LiteralPath $resolvedTarget -Recurse -Force }
+    New-Item -ItemType Directory -Path $resolvedTarget -Force | Out-Null
 }
 
 # --- pyinstaller args ---
@@ -55,10 +69,13 @@ $pyArgs = @(
     "--name", "VideoToMarkdownAI",
     "--noconfirm",
     "--onedir",
+    "--workpath", $workRoot,
+    "--distpath", $distRoot,
+    "--specpath", $workRoot,
     # data: templates + ffmpeg/ffprobe only (no ffplay)
-    "--add-data", "templates;templates",
-    "--add-data", "tools\ffmpeg\bin\ffmpeg.exe;tools\ffmpeg\bin",
-    "--add-data", "tools\ffmpeg\bin\ffprobe.exe;tools\ffmpeg\bin",
+    "--add-data", ((Join-Path $root "templates") + ";templates"),
+    "--add-data", ((Join-Path $root "tools\ffmpeg\bin\ffmpeg.exe") + ";tools\ffmpeg\bin"),
+    "--add-data", ((Join-Path $root "tools\ffmpeg\bin\ffprobe.exe") + ";tools\ffmpeg\bin"),
     # native-heavy packages: collect binaries/data to survive frozen analysis
     "--collect-binaries", "ctranslate2",
     "--collect-binaries", "av",
@@ -77,7 +94,7 @@ $pyArgs = @(
 if ($IncludeModel) {
     $modelDir = Join-Path $root "tools\models\faster-whisper-small"
     if (-not (Test-Path $modelDir)) { throw "-IncludeModel but not found: $modelDir" }
-    $pyArgs += @("--add-data", "tools\models\faster-whisper-small;tools\models\faster-whisper-small")
+    $pyArgs += @("--add-data", ($modelDir + ";tools\models\faster-whisper-small"))
     Write-Output "bundling STT model (~464MB)"
 }
 if ($Console) {
@@ -92,9 +109,10 @@ Write-Output "building (onedir $mode$mflag) ..."
 & $py @pyArgs
 if (-not $?) { throw "PyInstaller build FAILED" }
 
-$exe = Join-Path $root "dist\VideoToMarkdownAI\VideoToMarkdownAI.exe"
+$packageDir = Join-Path $distRoot "VideoToMarkdownAI"
+$exe = Join-Path $packageDir "VideoToMarkdownAI.exe"
 if (-not (Test-Path $exe)) { throw "build output not found: $exe" }
-$sizeMB = [math]::Round((Get-ChildItem (Join-Path $root "dist\VideoToMarkdownAI") -Recurse |
+$sizeMB = [math]::Round((Get-ChildItem $packageDir -Recurse |
     Measure-Object Length -Sum).Sum / 1MB, 1)
 Write-Output "BUILD OK: $exe ($sizeMB MB total)"
 

@@ -23,6 +23,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core.config import AppConfig
+from . import theme
 
 LINK_RE = re.compile(
     r"\[▶ ([0-9:?]+) — ([^\]]+)\]\(videomd://open\?id=([A-Za-z0-9_-]{1,80})&(?:amp;)*t=(\d+)\)")
@@ -173,8 +174,11 @@ def md_to_html(md_text: str, *, font_pt: int = 12,
         out.append(_code_block("\n".join(buf), fence_lang))
 
     body = "<br>".join(out)
-    return ("<html><body style=\"font-family:'Leelawadee UI','Tahoma',sans-serif;"
-            f"font-size:{font_pt}pt;color:#3F3654\">{body}</body></html>")
+    body = re.sub(r"(</h[1-3]>)(?:<br>)+", r"\1", body)
+    body = body.replace("<br><br><h", "<br><h")
+    return (f"<html><head><style>h1,h2,h3 {{ color: {theme.HEAD}; margin-top: 14px; margin-bottom: 8px; }}"
+            "</style></head><body style=\"font-family:'Leelawadee UI','Tahoma',sans-serif;"
+            f"font-size:{font_pt}pt;color:{theme.TEXT}\">{body}</body></html>")
 
 
 # --- PART2: PreviewPage UI ---
@@ -194,23 +198,36 @@ class PreviewPage(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(10)
+        from .icons import decorate_buttons, icon
+
+        heading = QtWidgets.QHBoxLayout()
+        title = QtWidgets.QLabel("เอกสารของฉัน")
+        title.setObjectName("documentTitle")
+        heading.addWidget(title)
+        heading.addStretch(1)
+        lay.addLayout(heading)
         top = QtWidgets.QHBoxLayout()
         self.lbl = QtWidgets.QLabel("เลือกไฟล์ Markdown จากหน้า Queue หรือเปิดเอง")
         self.lbl.setObjectName("hint")
+        self.lbl.setWordWrap(True)
+        self.lbl.setMinimumWidth(0)
+        self.lbl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        lay.addWidget(self.lbl)
         btn_open = QtWidgets.QPushButton("เปิดไฟล์ .md…")
-        self.btn_save = QtWidgets.QPushButton("บันทึก (ยืนยันการเขียนทับ)")
+        self.btn_save = QtWidgets.QPushButton("บันทึกการแก้ไข")
+        self.btn_save.setToolTip("บันทึก Markdown — ยืนยันก่อนเขียนทับไฟล์เดิม")
         self.btn_save.setObjectName("primary")
         # A2: คัดลอก + Export (.txt / .html) — แบบ Meetily "Copy / Export"
         self.btn_copy = QtWidgets.QPushButton("คัดลอก")
         self.btn_copy.setToolTip("คัดลอกเนื้อหา Markdown ที่แก้ไขทั้งหมดไป clipboard")
         self.btn_export = QtWidgets.QPushButton("Export…")
         self.btn_export.setToolTip("บันทึกเป็น .txt หรือ .html (ไฟล์ .md เดิมไม่ถูกแตะ)")
-        top.addWidget(self.lbl, 1)
         top.addWidget(btn_open)
         top.addWidget(self.btn_copy)
         top.addWidget(self.btn_export)
         top.addWidget(self.btn_save)
-        lay.addLayout(top)
+        top.addStretch(1)
+        heading.addLayout(top)
 
         splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         splitter.setHandleWidth(10)
@@ -218,6 +235,7 @@ class PreviewPage(QtWidgets.QWidget):
         # pane ซ้าย: อ่าน — เครื่องมืออ่าน (ซูม/ค้นหา) อยู่เหนือเฟรมอ่านข้างเดียวกัน
         view_pane = QtWidgets.QFrame()
         view_pane.setObjectName("paneCard")
+        view_pane.setProperty("paperTone", "reader")
         vp = QtWidgets.QVBoxLayout(view_pane)
         vp.setContentsMargins(14, 12, 14, 14)
         vp.setSpacing(8)
@@ -226,6 +244,9 @@ class PreviewPage(QtWidgets.QWidget):
         vp.addWidget(self.title_view)
         vp.addLayout(self._build_view_tools())
         self.view = QtWidgets.QTextBrowser()
+        # #55: anchorClicked opens the video via our validated handler. Qt must
+        # not also setSource(videomd://...), which clears the current document.
+        self.view.setOpenLinks(False)
         self.view.setOpenExternalLinks(False)
         self.view.anchorClicked.connect(self._on_link)
         vp.addWidget(self.view, 1)
@@ -234,6 +255,7 @@ class PreviewPage(QtWidgets.QWidget):
         # pane ขวา: แก้ไข — เครื่องมือแทรกอยู่เหนือเฟรมแก้ไขข้างเดียวกัน
         edit_pane = QtWidgets.QFrame()
         edit_pane.setObjectName("paneCard")
+        edit_pane.setProperty("paperTone", "editor")
         ep = QtWidgets.QVBoxLayout(edit_pane)
         ep.setContentsMargins(14, 12, 14, 14)
         ep.setSpacing(8)
@@ -245,7 +267,8 @@ class PreviewPage(QtWidgets.QWidget):
         self.editor.setPlaceholderText("แก้ไข Markdown ได้ตรงนี้ — preview อัปเดตอัตโนมัติ (บันทึกมี dialog ยืนยันก่อนเขียนทับ)")
         ep.addWidget(self.editor, 1)
         splitter.addWidget(edit_pane)
-        splitter.setSizes([1, 1])
+        splitter.setSizes([6, 5])
+        splitter.setChildrenCollapsible(False)
 
         # A1: แท็บ แบบ Meetily — "เอกสาร" (อ่าน/แก้ไข) + "Transcript" (ถอดเสียง)
         self.tabs = QtWidgets.QTabWidget()
@@ -283,9 +306,25 @@ class PreviewPage(QtWidgets.QWidget):
         self._render_timer.timeout.connect(
             lambda: self._render(self.editor.toPlainText()))
         self.editor.textChanged.connect(self._on_text_changed)
+        decorate_buttons(self)
+        self.tabs.setTabIcon(0, icon("file"))
+        self.tabs.setTabIcon(1, icon("mic"))
 
     def _toolbtn(self, text: str, tip: str) -> QtWidgets.QPushButton:
-        b = QtWidgets.QPushButton(text)
+        from .icons import icon
+
+        b = QtWidgets.QToolButton()
+        b.setText(text)
+        b.setAccessibleName(text)
+        b.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonIconOnly)
+        names = {"Code": "code", "Image": "image", "Image Base64": "file", "Link": "link",
+                 "Collapsible": "queue", "Highlight": "edit", "Mermaid": "settings",
+                 "ก่อนหน้า": "left", "ถัดไป": "right", "A-": "zoom_out", "A+": "zoom_in"}
+        b.setIcon(icon(names.get(text, "file")))
+        b.setIconSize(QtCore.QSize(18, 18))
+        b.setFixedSize(34, 32)
+        if text == "A":
+            b.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextOnly)
         b.setObjectName("toolbtn")
         b.setToolTip(tip)
         return b
@@ -327,8 +366,7 @@ class PreviewPage(QtWidgets.QWidget):
         self.btn_zoom_out = self._toolbtn("A-", "ลดขนาดตัวอักษร")
         self.btn_zoom_reset = self._toolbtn("A", "ขนาดตัวอักษรปกติ (12pt)")
         self.btn_zoom_in = self._toolbtn("A+", "เพิ่มขนาดตัวอักษร")
-        for b in (self.btn_zoom_out, self.btn_zoom_reset, self.btn_zoom_in):
-            bar.addWidget(b)
+
         self.btn_zoom_out.clicked.connect(lambda: self._zoom(-1))
         self.btn_zoom_in.clicked.connect(lambda: self._zoom(+1))
         self.btn_zoom_reset.clicked.connect(self._zoom_reset)
@@ -339,10 +377,14 @@ class PreviewPage(QtWidgets.QWidget):
         self.btn_find_next = self._toolbtn("ถัดไป", "ผลค้นหาถัดไป")
         self.find_label = QtWidgets.QLabel("")
         self.find_label.setObjectName("hint")
+        self.search_edit.setPlaceholderText("ค้นหาในเอกสาร…")
+        self.search_edit.setClearButtonEnabled(True)
         bar.addWidget(self.search_edit, 1)
+        bar.addWidget(self.find_label)
         bar.addWidget(self.btn_find_prev)
         bar.addWidget(self.btn_find_next)
-        bar.addWidget(self.find_label)
+        for button in (self.btn_zoom_out, self.btn_zoom_reset, self.btn_zoom_in):
+            bar.addWidget(button)
         self.search_edit.textChanged.connect(self._search_changed)
         self.btn_find_next.clicked.connect(self._find_next)
         self.btn_find_prev.clicked.connect(self._find_prev)
@@ -362,7 +404,8 @@ class PreviewPage(QtWidgets.QWidget):
         self._loading = False
         self._dirty = False
         self.title_edit.setText("แก้ไข (Markdown)")
-        self.lbl.setText(str(p))
+        self.lbl.setText(p.name)
+        self.lbl.setToolTip(str(p))
         self.tabs.setCurrentIndex(0)
         self._render(text)
         self._load_transcript(p)

@@ -1,9 +1,71 @@
 # TEST_REPORT — ผลการทดสอบจริง
 
-> อัปเดตล่าสุด: 2026-12-11 — เอกสารนี้บันทึกเฉพาะสิ่งที่ **รันจริงบนเครื่องนี้** เท่านั้น
+## #55 Preview link navigation (2026-12-17 21:14 +07:00)
+- Baseline: คลิก anchor ด้วย QTest.mouseClick จริง หลัง mock handler คืน 0 แล้ว QTextBrowser มี toPlainText="" และรายงาน No document for videomd://... จึงจับอาการได้ก่อนแก้
+- แก้ setOpenLinks(False) ปิด default navigation ของ QTextBrowser ให้ anchorClicked handler เป็นผู้เปิดวิดีโอเส้นทางเดียว
+- Native Qt Windows: test_preview_link_navigation.py **2 passed in 2.38s**, จำลอง player success/error ไม่เปิด player/วิดีโอจริง ตรวจ handler ครั้งเดียว, Preview text/scroll, editor draft/current path และไฟล์เดิมไม่เปลี่ยน
+- Full suite **533 passed, 4 skipped in 80.64s**, ruff All checks passed, encoding guard 0; รวม #54/sidebar และ Import sources แล้ว
+- ส่งมอบ 21:17 +07:00: dist/preview-link-20261217 682.3 MB/frozen selftest 0/invalid URI 2; installed selftest 0; เปิด PID 27008 Responding=True และ IsZoomed=True
+- สำรองโปรแกรมเดิมที่ C:\Users\saraw\AppData\Local\Programs\VideoToMarkdownAI-backup-before-preview-link-20261217-2116 (ยกเว้นโมเดลที่คงอยู่ที่เดิม) ก่อน copy อัปเดตเมื่อแอปปิด config hash ไม่เปลี่ยน small/medium อยู่ครบ
+- Installed SHA256 F2C2FC4B7CA811F5E519487E8080AE15158A1ACA008C4115C5D8BD1730551AE1; native click tests ใช้ player จำลอง ยังไม่อ้าง owner acceptance กับวิดีโอจริง
+
+## #54 status bar / Import sources (2026-12-17 20:54 +07:00)
+- Native Qt: `QT_QPA_PLATFORM=windows python -m pytest tests/unit/test_workspace_controls.py -k maximized_toggle` **2 passed, 4 deselected in 4.83s** (โค้ดฉบับสุดท้าย)
+- หลัง showMaximized ครั้งเดียว ซ่อน/แสดงเมนู 5 ครั้งต่อ scale 1.0/1.5: geometry คงเดิม, isMaximized=True, status bar/ปุ่ม visible และ rect อยู่ทั้งใน window client rect กับ available screen geometry; scroll เนื้อหาไม่พาปุ่มด้านบนหาย
+- Import regressions: แท็บแสดงเครื่องมือเฉพาะวิธี, รายการแต่ละวิธีไม่หายหรือผสมกัน, ล้างเฉพาะวิธี, YouTube download → enqueue โดย file picker ถูก monkeypatch ให้ error หากเรียก, source switch ถูกบล็อกขณะโหลด, drag/drop กลับโหมดไฟล์
+- ภาพ 20 ภาพที่ docs/screenshots-import-flow/ ตรวจแล้ว; ลดพื้นที่รายการตรวจและให้ scroll bounds ตามหน้า active เพื่อให้ปุ่มส่งเข้าคิวอยู่สูงขึ้น
+- Full checks ฉบับสุดท้าย: **531 passed, 4 skipped in 66.43s**, ruff All checks passed, encoding guard suspect chars 0; native available-screen check รวมอยู่ในโค้ดชุดนี้แล้ว
+- ส่งมอบ import-flow ก่อนแก้ #55: build 682.3 MB/frozen + installed selftest 0; สำรองที่ dist/installed-backup-before-import-flow-20261217-2103, config hash คงเดิมและโมเดล small/medium อยู่ครบ; native PID 23364 IsZoomed=True และตรวจ Responding=True ซ้ำเวลา 21:04:57
+
+## Workspace controls (2026-12-17 20:28 +07:00)
+- pytest **524 passed, 4 skipped in 45.34s**; ruff ผ่าน; encoding guard 0
+- regression ใหม่ 4 เคส: ซ่อน/เปิด sidebar ด้วยปุ่มและ Ctrl+B ขณะ editor มี draft (ข้อความ/หน้าเดิมคงอยู่และคืนพื้นที่อย่างน้อย 240px), ฟอนต์เล็ก 2 ค่าใช้จริงและอ่าน config กลับได้, GUI entry เรียก showMaximized
+- ภาพฟอนต์ 0.8 / 0.9 / 1.0 / 1.5 พร้อม sidebar ซ่อน/แสดงอยู่ที่ docs/screenshots-workspace/ ตรวจภาพแล้ว ปุ่มแสดงเมนูยังเข้าถึงได้ขณะซ่อน
+- ปรับเทสต์เดิมให้เลือกฟอนต์จากค่าตัวเลข แทนการผูกกับเลขลำดับ dropdown เพื่อรองรับตัวเลือกใหม่
+- Build/update 20:32 +07:00: dist/workspace-20261217 682.3 MB; frozen/installed selftest 0, invalid URI 2; สำรองก่อน copy ที่ dist/installed-backup-before-workspace-20261217-2031 ขณะแอปเดิมปิด โดย config hash คงเดิมและโมเดลทั้งสองอยู่ครบ
+- Native packaged startup: PID 29344 Responding=True; ตรวจ Windows user32.IsZoomed(MainWindowHandle) = True ยืนยันการเปิดแบบ maximized จริง ไม่ได้เรียก provider หรือเริ่มอัดเสียง
+- Installed exe SHA256 F0BBD09E343C2DA962C2A8C20D55233811A45E5179A485ABF05A39318F25D655
+
+## รอบ Little Paper / Cute Pastel (2026-12-17 20:16 +07:00)
+- pytest **520 passed, 4 skipped in 40.34s** (registration 3 + player absence 1); ruff All checks passed; encoding guard suspect chars 0
+- ตรวจภาพ Import/Queue/Documents × font 1.0/1.5 ที่ docs/screenshots-little-paper/ แล้ว ความกว้าง 1200 px ทั้งสอง scale; โครงเมนูวาดด้วย Qt delegate มีข้อความ accessible ผ่าน QListWidgetItem เดิม และรับคีย์บอร์ดตามเดิม
+- ตรวจ typography อ่านหลังปรับ head/body สีและช่องว่างด้วยภาพจริง; เทสต์ renderer/เครื่องมือเดิมผ่าน ไม่แก้ข้อความ Markdown บนดิสก์
+- แหล่งค้นคว้า/เหตุผล: docs/LITTLE_PAPER_DESIGN.md; ไม่มี provider request ใน QA
+- Build/update 20:18 +07:00: แพ็กเกจ dist/little-paper-20261217 682.3 MB, frozen selftest 0, invalid URI 2; สำรองโปรแกรมเดิมที่ dist/installed-backup-before-little-paper-20261217-2018 (ไม่คัดลอกโมเดลซ้ำ) แล้ว copy อัปเดตเมื่อแอปปิด
+- Config hash ตรงกันก่อน/หลัง, small/medium อยู่ครบ, installed selftest 0; เปิดหน้าต่าง native PID 34484 Responding=True; ไม่มี live-provider request หรือ owner UI acceptance ใน QA
+- Installed exe SHA256 D92D1C46C8910F8DD95A3E50C589A0ED91AACBAFEE5351C487A70740721EF4F8
+
+## รอบ Premium UI (2026-12-17 20:01 +07:00)
+- pytest **520 passed, 4 skipped in 48.82s**: registration 3 ข้อข้ามเพื่อไม่แตะ handler ที่ติดตั้งแล้ว และ player absence 1 ข้อ; ไม่มี failed
+- ruff: All checks passed; encoding guard: suspect chars 0
+- เทสต์เครื่องมือ/หน้าจอเดิมเฉพาะส่วน: 37 passed ก่อนรันเต็ม ยืนยันการแทรก ค้นหา ซูม ตำแหน่งเครื่องมือ และฟอนต์ใหญ่ยังทำงาน
+- ตรวจภาพ offscreen Import/Queue/Preview × font scale 1.0/1.5 ที่ความกว้าง 1200: `docs/screenshots-premium/`; icon เป็น QPainter vector ไม่ใช้ emoji/font ภายนอก
+- ไม่ส่ง provider request จริง และไม่แก้เนื้อหาเอกสารที่เอกเปิดในภาพ
+- Build/update 20:03 +07:00: แพ็กเกจ `dist/premium-20261217` 682.3 MB ผ่าน frozen selftest 0 และ malformed URI 2; สำรองโปรแกรมเดิมที่ `dist/installed-backup-before-premium-20261217-2002` (ไม่คัดลอกโมเดลซ้ำ) แล้วอัปเดตเมื่อไม่มีแอปเดิมรัน โดยคัดลอกไฟล์ ไม่ลบโมเดล
+- Config hash ก่อน/หลังอัปเดตตรงกัน; small/medium อยู่ครบ; installed selftest 0; เปิดหน้าต่างจริง PID 12796 ชื่อ Video to Markdown AI และ Responding=True แล้ว ยืนยัน native startup ได้ ยังไม่อ้าง owner acceptance หรือ live-provider test
+- Installed exe SHA256: `5A8441C7E96A5A872BB3ECE51F537D14FB805C1B7705DC1F3E212CF105AEB1D9`
+
+> อัปเดตล่าสุด: 2026-12-17 — เอกสารนี้บันทึกเฉพาะสิ่งที่ **รันจริงบนเครื่องนี้** เท่านั้น
 > คำสั่งทำซ้ำได้ทั้งหมดจาก dev checkout (ดูส่วน "วิธีรันซ้ำ" ด้านล่าง)
 
-## 1. สภาพแวดล้อมที่ทดสอบ
+## 0. ผลล่าสุด — ปรับ UI / Queue / PyAV (2026-12-17 15:07 +07:00)
+
+- Python 3.12.3 ที่ `.venv/runtime312` (environment แยก เพราะ .venv เดิมอ้างบัญชีเก่า), PySide6 6.12.1, faster-whisper 1.2.1, PyAV 16.1.0
+- `python -m pytest`: **523 passed, 1 skipped in 80.23s** รวมเทสต์ใหม่ 10 ข้อ (UI 9 + decode gate 1) และถอดเสียงด้วยโมเดล small จริง 3 ข้อ
+- `python -m ruff check app scripts tests entry_videomd.py`: **All checks passed!**; `python scripts/check_encoding.py`: **suspect chars: 0**
+- ภาพ offscreen 6 ภาพ: Import / Queue / Preview ที่ font scale 1.0 และ 1.5; โหลดฟอนต์ Windows จริงสำหรับ offscreen และตรวจภาพด้วยตาแล้ว: [screenshots](screenshots/)
+- Benchmark แยกจากการรัน pytest: 300 jobs × 10 refresh, median เดิม **36.73 ms**, ใหม่ **2.73 ms**, progress bars สร้างใหม่ **3000 → 0** เมื่อข้อมูลคงเดิม; ดู [metrics](screenshots/review-metrics.json) และ [ผลวิเคราะห์](UI_REVIEW_2026-12-17.md)
+- ทุกเทสต์แยก LOCALAPPDATA; provider tests ใช้ mock transport; ไม่มี live provider request หรือไฟล์เสียงของผู้ใช้ในรอบนี้ ส่วน skip: test_player_adapter.py:63 — เครื่องนี้มี player จริง จึงทดสอบเส้นทางไม่มี player ไม่ได้ (ยืนยัน `pytest tests/unit/test_player_adapter.py -rs`: 7 passed, 1 skipped)
+- Build/install และ owner acceptance: ดูบันทึกส่งมอบท้ายส่วนนี้และ plan.md ไม่ถือว่าภาพ offscreen เป็น owner acceptance
+
+บันทึกส่งมอบ 2026-12-17 15:13 +07:00:
+- Build: `scripts/build_windows.ps1 -PythonExe D:\VideoToMarkdownAI\.venv\runtime312\Scripts\python.exe -BuildTag ui-20261217` สำเร็จ ขนาด 682.3 MB; frozen selftest **rc=0** รวม decode gate; malformed videomd URI **rc=2**
+- Install: `scripts/install.ps1 -SourceDir D:\VideoToMarkdownAI\dist\ui-20261217\VideoToMarkdownAI` สำเร็จ หลังตรวจว่าไม่มีโฟลเดอร์ติดตั้งเดิมหรือแอปกำลังรัน; shortcut/protocol registration ตรงกับ installed exe
+- คัดลอกโมเดล small/medium จาก tools/models และ SHA256 ของ model.bin ตรงกันทั้งคู่; installed selftest **rc=0**; แพ็กเกจเดิมใน dist/VideoToMarkdownAI ไม่ถูกลบ
+- Installed exe: `C:\Users\saraw\AppData\Local\Programs\VideoToMarkdownAI\VideoToMarkdownAI.exe`; SHA256 `4D0D67ECCA3B00DA25FC0FCF35D7DA57ABACF7F7D50152336653721620FEED14`
+- Native GUI แบบซ่อนในโปรไฟล์จำลอง: Responding=True แต่ MainWindowTitle ว่าง จึง **ยังยืนยันหน้าต่าง native ไม่ได้**; CloseMainWindow ไม่สำเร็จ ต้อง terminate เฉพาะ QA process ที่สร้างเอง ปัจจุบันไม่มีค้าง DB จำลองถูกสร้างและ log ว่าง ไม่มีการอัด/รันงาน/provider call และไม่แตะ config จริง ผู้ใช้ยังต้องยืนยันหน้าตาและ flow จริง
+
+## 1. สภาพแวดล้อมที่ทดสอบ (ประวัติรอบเดิม)
 
 | รายการ | ค่า |
 |---|---|
@@ -411,6 +473,17 @@ Probe `probe47_ship.py` เรียก `Recorder.run` ของโค้ดจ�
 **ปิด 2026-12-17**: ผู้ใช้ manual ใช้งานจริงและยืนยัน ("ครับ ได้แล้วครับ") — รวมถึงสอบถามแล้วเข้าใจว่า "รวมวิดีโอ (mp4)" เป็นตัวเลือกเฉพาะเมื่อใช้ Vision (ไม่ติ๊กสำหรับการถอด/สรุปเนื้อหาปกติ)
 
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
+
+- **#54 (17/12/2026)**: status bar/ปุ่มกู้ sidebar อยู่นอกจอหลังซ่อนในหน้าต่าง maximized → header ปุ่มแยกจาก status bar + scroll viewport + _PageStack bounds ตามหน้า active; native tests ตรวจ rect อยู่ใน available screen หลัง toggle โดยไม่ maximize ซ้ำ
+- **#55 (17/12/2026)**: Preview ว่างหลังคลิกลิงก์วิดีโอ เพราะ QTextBrowser default navigation setSource(videomd://...) หลัง anchorClicked → setOpenLinks(False); real-click baseline ล้มก่อนแก้และ regression native Windows 2 เคสผ่านหลังแก้ (จำลอง player success/error)
+
+เพิ่มเติม 17/12/2026 (#51–#53):
+
+- **#51**: หลังเพิ่มงานไปหน้า Record เพราะ hardcode index 1; ใช้ stack.indexOf(queue_page) แทน — เทสต์กดปุ่มเพิ่มงานจริงและตรวจหน้าปลายทาง
+- **#52**: refresh สร้าง widget ซ้ำและ selection อิงเลขแถว; ใช้ snapshot/widget เดิมและเลือกตาม job_id — เทสต์ progress bar identity, reorder, ลบงานที่เลือก, hidden selection, scroll, ค้นหา error เต็ม และตารางอ่านอย่างเดียว
+- **#53**: fresh install ดึง PyAV 19 ซึ่งลบ metadata_errors ทำให้ real STT tests ล้ม 3 ข้อ; จำกัด av>=16.1,<19 (ทดสอบ 16.1.0 ตาม lock) และ selftest decode เสียงสังเคราะห์เพื่อจับกรณี import ผ่านแต่ถอดรหัสไม่ได้ — real STT 3 ข้อกลับมาผ่าน และ regression จำลอง decode TypeError จับได้
+
+รายการประวัติเดิม:
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน
 2. `build_link` ปฏิเสธ finite seconds ทุกค่า (inverted check) → `math.isfinite`

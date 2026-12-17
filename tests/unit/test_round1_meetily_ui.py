@@ -39,7 +39,7 @@ def test_font_scale_choice_applies_saves_and_presets(qapp, cfg):
     base.setPointSizeF(11.0)
     qapp.setFont(base)
 
-    page.font_scale.setCurrentIndex(2)  # "ใหญ่ขึ้น" = 1.3
+    page.font_scale.setCurrentIndex(page.font_scale.findData(1.3))  # "ใหญ่ขึ้น" = 1.3
     assert cfg.ui_font_scale == pytest.approx(1.3)
     assert qapp.font().pointSizeF() == pytest.approx(11.0 * 1.3)
     saved = json.loads(cfg.config_path.read_text(encoding="utf-8"))

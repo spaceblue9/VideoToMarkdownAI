@@ -83,19 +83,31 @@ class ImportPage(QtWidgets.QWidget):
         self.cfg = cfg
         self.setAcceptDrops(True)  # A3: ลากไฟล์/โฟลเดอร์วิดีโอ/เสียงมาวางได้
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 24)
-        lay.setSpacing(14)
-        h = QtWidgets.QLabel("นำเข้าวิดีโอ/เสียง (MP4, WAV, MP3, ...)")
+        lay.setContentsMargins(28, 18, 28, 18)
+        lay.setSpacing(10)
+        h = QtWidgets.QLabel("เริ่มสร้างสรุปจากวิดีโอหรือเสียง")
         h.setObjectName("h2")
         exts = ", ".join(sorted(s.lstrip(".") for s in SUPPORTED_SUFFIXES))
         hint = QtWidgets.QLabel(
-            f"เลือกไฟล์หรือโฟลเดอร์ที่มีไฟล์วิดีโอ/เสียง ({exts}) แล้วเพิ่มเข้า "
-            "คิวการทำงาน — หรือลากไฟล์/โฟลเดอร์มาวางในหน้านี้ได้เลย\n"
-            "ไฟล์ .wav/.mp3 ที่บันทึกจากหน้า Record นำเข้าได้โดยตรง ไม่ต้องแปลงเป็น .mp4")
+            "1 เลือกวิธีนำเข้าอย่างใดอย่างหนึ่ง  →  2 ตรวจรายการ  →  3 ส่งเข้าคิว\n"
+            "ใช้ไฟล์ในเครื่อง หรือ ลิงก์ YouTube ก็ได้ ไม่จำเป็นต้องทำทั้งสองแบบ")
+        hint.setToolTip(f"รองรับ: {exts} · ไฟล์เสียงจากหน้า Record นำเข้าได้โดยตรง")
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         lay.addWidget(h)
         lay.addWidget(hint)
+
+        self.source_tabs = QtWidgets.QTabWidget()
+        self.source_tabs.setAccessibleName("เลือกวิธีนำเข้าอย่างใดอย่างหนึ่ง")
+        self.local_input, local_layout = self._section("เลือกวิดีโอหรือเสียงจากเครื่อง")
+        self.source_tabs.addTab(self.local_input, "ไฟล์ในเครื่อง")
+        youtube_card, youtube_layout = self._section("วางลิงก์แล้วดาวน์โหลด ไม่ต้องเลือกไฟล์จากเครื่อง")
+        self.source_tabs.addTab(youtube_card, "ลิงก์ YouTube")
+        lay.addWidget(self.source_tabs)
+        self.local_file_buttons = QtWidgets.QWidget()
+        picker_row = QtWidgets.QHBoxLayout(self.local_file_buttons)
+        picker_row.setContentsMargins(0, 0, 0, 0)
+        local_layout.addWidget(self.local_file_buttons)
 
         # --- #50: แถวลิงก์ YouTube (ดาวน์โหลด → เข้า pending → เพิ่มเข้า Queue) ---
         ytl = QtWidgets.QHBoxLayout()
@@ -114,7 +126,7 @@ class ImportPage(QtWidgets.QWidget):
         ytl.addWidget(self.chk_with_video)
         ytl.addWidget(self.btn_dl)
         ytl.addWidget(self.btn_dl_cancel)
-        lay.addLayout(ytl)
+        youtube_layout.addLayout(ytl)
         self.dl_bar = QtWidgets.QProgressBar()
         self.dl_bar.setTextVisible(False)
         self.dl_bar.setRange(0, 100)
@@ -127,48 +139,132 @@ class ImportPage(QtWidgets.QWidget):
             "ใช้เพื่อการศึกษาส่วนตัวเท่านั้น")
         tos.setObjectName("hint")
         tos.setWordWrap(True)
-        lay.addWidget(self.dl_bar)
-        lay.addWidget(self.dl_status)
-        lay.addWidget(tos)
+        youtube_layout.addWidget(self.dl_bar)
+        youtube_layout.addWidget(self.dl_status)
+        youtube_layout.addWidget(tos)
+
+        file_card, file_layout = self._section("2. ตรวจรายการที่เตรียมสรุป")
+        lay.addWidget(file_card, 1)
 
         row = QtWidgets.QHBoxLayout()
         self.files_label = QtWidgets.QLabel("ยังไม่ได้เลือกไฟล์")
         self.files_label.setObjectName("hint")
-        btn_files = QtWidgets.QPushButton("เลือกไฟล์…")
-        btn_folder = QtWidgets.QPushButton("เลือกโฟลเดอร์…")
+        self.files_label.setWordWrap(True)
+        btn_files = self.btn_files = QtWidgets.QPushButton("เลือกไฟล์วิดีโอ / เสียง…")
+        btn_folder = self.btn_folder = QtWidgets.QPushButton("เลือกโฟลเดอร์…")
         btn_files.clicked.connect(self._choose_files)
         btn_folder.clicked.connect(self._choose_folder)
         row.addWidget(self.files_label, 1)
-        row.addWidget(btn_files)
-        row.addWidget(btn_folder)
-        lay.addLayout(row)
+        picker_row.addWidget(btn_files)
+        picker_row.addWidget(btn_folder)
+        picker_row.addStretch(1)
+        file_layout.addLayout(row)
+        self.pending_list = QtWidgets.QListWidget()
+        self.pending_list.setObjectName("pendingFiles")
+        self.pending_list.setAccessibleName("รายการไฟล์ที่เตรียมเพิ่มเข้าคิว")
+        self.pending_list.setMinimumHeight(64)
+        self.pending_list.setMaximumHeight(120)
+        file_layout.addWidget(self.pending_list)
+        self.btn_clear = QtWidgets.QPushButton("ล้างรายการ")
+        self.btn_clear.setToolTip("นำออกจากรายการเตรียมงานเท่านั้น ไฟล์ต้นฉบับยังอยู่")
+        self.btn_clear.clicked.connect(self._clear_pending)
+        file_options = QtWidgets.QHBoxLayout()
+        file_options.addWidget(self.btn_clear)
+        file_options.addStretch(1)
+        file_layout.addLayout(file_options)
 
         opt = QtWidgets.QHBoxLayout()
         self.chk_recursive = QtWidgets.QCheckBox("สแกนโฟลเดอร์ย่อย (recursive)")
         self.chk_recursive.setChecked(True)
+        local_layout.addWidget(self.chk_recursive)
         self.out_label = QtWidgets.QLabel(f"Output: {cfg.output_dir or '(เลือกเมื่อนำเข้า)'}")
         btn_out = QtWidgets.QPushButton("เลือกโฟลเดอร์ output…")
         btn_out.clicked.connect(self._choose_output)
-        opt.addWidget(self.chk_recursive)
-        opt.addStretch(1)
-        opt.addWidget(self.out_label)
+        self.out_label.setWordWrap(True)
+        self.out_label.setMinimumWidth(0)
+        self.out_label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        opt.addWidget(self.out_label, 1)
         opt.addWidget(btn_out)
-        lay.addLayout(opt)
+        output_card, output_layout = self._section("3. ปลายทางและส่งเข้าคิว")
+        lay.addWidget(output_card)
+        self.provider_hint = QtWidgets.QLabel()
+        self.provider_hint.setObjectName("hint")
+        self.provider_hint.setWordWrap(True)
+        output_layout.addWidget(self.provider_hint)
+        output_layout.addLayout(opt)
 
         self.pending: list[Path] = []
+        self._source_mode = 0
+        self._pending_by_source: dict[int, list[Path]] = {0: [], 1: []}
+        self.source_tabs.currentChanged.connect(self._source_changed)
         self._dl_worker: _DownloadWorker | None = None
         self._dl_bridge: _DownloadBridge | None = None
-        btn_enqueue = QtWidgets.QPushButton("เพิ่มเข้า Queue")
+        btn_enqueue = self.btn_enqueue = QtWidgets.QPushButton("เพิ่มเข้า Queue")
         btn_enqueue.setObjectName("primary")
         btn_enqueue.setMinimumWidth(180)
         btn_enqueue.clicked.connect(self._enqueue)
         row_enqueue = QtWidgets.QHBoxLayout()
         row_enqueue.addWidget(btn_enqueue)
         row_enqueue.addStretch(1)
-        lay.addLayout(row_enqueue)
-        lay.addStretch(1)
+        output_layout.addLayout(row_enqueue)
 
         self.db = Database()
+        self._sync_pending()
+
+    def _source_changed(self, index: int):
+        if self._dl_worker is not None:
+            blocker = QtCore.QSignalBlocker(self.source_tabs)
+            self.source_tabs.setCurrentIndex(self._source_mode)
+            del blocker
+            return
+        self._pending_by_source[self._source_mode] = list(self.pending)
+        self._source_mode = index
+        self.pending = list(self._pending_by_source[index])
+        self._sync_pending()
+
+    @staticmethod
+    def _section(title):
+        card = QtWidgets.QFrame()
+        card.setObjectName("card")
+        card.setProperty("paperTone", {"วางลิงก์แล้วดาวน์โหลด ไม่ต้องเลือกไฟล์จากเครื่อง": "peach", "เลือกวิดีโอหรือเสียงจากเครื่อง": "butter", "2. ตรวจรายการที่เตรียมสรุป": "butter", "3. ปลายทางและส่งเข้าคิว": "mint"}.get(title, ""))
+        layout = QtWidgets.QVBoxLayout(card)
+        layout.setContentsMargins(18, 12, 18, 12)
+        heading = QtWidgets.QLabel(title)
+        heading.setObjectName("cardTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        return card, layout
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.provider_hint.setText(
+            f"AI: {self.cfg.provider.provider_id} / {self.cfg.provider.model_id or 'ยังไม่เลือกโมเดล'}"
+            " · เปลี่ยนได้ที่ ตั้งค่า")
+
+    def _sync_pending(self):
+        self.pending = list(dict.fromkeys(self.pending))
+        self.pending_list.clear()
+        if self.pending:
+            self.files_label.setText(f"พร้อมเพิ่ม {len(self.pending)} ไฟล์ · {self.pending[0].name}")
+        for path in self.pending:
+            item = QtWidgets.QListWidgetItem(path.name)
+            item.setToolTip(str(path))
+            self.pending_list.addItem(item)
+        if not self.pending:
+            self.files_label.setText("ยังไม่มีรายการ")
+            message = ("เลือกไฟล์จากแท็บด้านบน หรือลากไฟล์มาวางในหน้านี้" if self._source_mode == 0
+                       else "วางลิงก์แล้วกดดาวน์โหลดด้านบน ไฟล์จะมาอยู่ที่นี่เอง ไม่ต้องเลือกไฟล์อีก")
+            item = QtWidgets.QListWidgetItem(message)
+            item.setFlags(QtCore.Qt.ItemFlag.NoItemFlags)
+            self.pending_list.addItem(item)
+        self.btn_enqueue.setText(f"ส่งรายการนี้เข้าคิว ({len(self.pending)} ไฟล์)")
+        self.btn_enqueue.setEnabled(bool(self.pending))
+        self.btn_clear.setEnabled(bool(self.pending))
+
+    def _clear_pending(self):
+        self.pending = []
+        self.files_label.setText("ล้างรายการแล้ว — เลือกไฟล์ใหม่ได้เลย")
+        self._sync_pending()
 
     def _choose_files(self):
         files, _ = QtWidgets.QFileDialog.getOpenFileNames(
@@ -176,6 +272,7 @@ class ImportPage(QtWidgets.QWidget):
         if files:
             self.pending = [Path(f) for f in files if is_supported_media(Path(f))]
             self.files_label.setText(f"เลือกแล้ว {len(self.pending)} ไฟล์")
+            self._sync_pending()
 
     def _choose_folder(self):
         d = QtWidgets.QFileDialog.getExistingDirectory(self, "เลือกโฟลเดอร์วิดีโอ/เสียง")
@@ -183,6 +280,7 @@ class ImportPage(QtWidgets.QWidget):
             return
         self.pending = scan_media_files(Path(d), recursive=self.chk_recursive.isChecked())
         self.files_label.setText(f"โฟลเดอร์ {d}: พบ {len(self.pending)} ไฟล์")
+        self._sync_pending()
 
     def _choose_output(self):
         d = QtWidgets.QFileDialog.getExistingDirectory(self, "เลือกโฟลเดอร์ output Markdown")
@@ -207,6 +305,7 @@ class ImportPage(QtWidgets.QWidget):
         except AppError as e:
             QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", _err_text(e))
             return
+        self.source_tabs.setCurrentIndex(1)
         dest = default_download_dir(self.cfg.output_dir)
         bridge = _DownloadBridge()
         bridge.progress.connect(self._on_dl_progress)
@@ -216,6 +315,7 @@ class ImportPage(QtWidgets.QWidget):
         self._dl_bridge = bridge
         self._dl_worker = worker
         # ล็อกปุ่มระหว่างรัน (UX rule:ปุ่ม active ค้างไม่ได้ — ผู้ใช้ 2026-12-14)
+        self.source_tabs.tabBar().setEnabled(False)
         self.yt_url.setEnabled(False)
         self.chk_with_video.setEnabled(False)
         self.btn_dl.setEnabled(False)
@@ -242,6 +342,7 @@ class ImportPage(QtWidgets.QWidget):
             self.files_label.setText(f"ดาวน์โหลดแล้ว: {p.name} — กด 'เพิ่มเข้า Queue' เพื่อเริ่มทำงาน")
         else:
             self.files_label.setText(f"ดาวน์โหลดแล้ว: {p.name}")
+        self._sync_pending()
         self._dl_reset()
 
     def _on_dl_fail(self, text: str):
@@ -249,6 +350,7 @@ class ImportPage(QtWidgets.QWidget):
         QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", text)
 
     def _dl_reset(self):
+        self.source_tabs.tabBar().setEnabled(True)
         self.yt_url.setEnabled(True)
         self.chk_with_video.setEnabled(True)
         self.btn_dl.setEnabled(True)
@@ -260,7 +362,7 @@ class ImportPage(QtWidgets.QWidget):
 
     # --- A3: drag-and-drop (ไฟล์วิดีโอ/เสียง หรือโฟลเดอร์) ---
     def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls():
+        if self._dl_worker is None and event.mimeData().hasUrls():
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -268,6 +370,9 @@ class ImportPage(QtWidgets.QWidget):
     dragMoveEvent = dragEnterEvent
 
     def dropEvent(self, event):
+        if self._dl_worker is not None:
+            event.ignore()
+            return
         found: list[Path] = []
         for url in event.mimeData().urls():
             p = Path(url.toLocalFile())
@@ -281,9 +386,11 @@ class ImportPage(QtWidgets.QWidget):
                 self, "นำเข้า",
                 f"ไม่พบไฟล์วิดีโอ/เสียงที่รองรับที่ลากมา (รองรับ: {exts} และโฟลเดอร์)")
             return
+        self.source_tabs.setCurrentIndex(0)
         # แทนที่รายการเดิมด้วยผล drop (ชัดเจนกว่าต่อท้าย — ผู้ใช้เห็นว่าอะไรจะถูกเพิ่ม)
         self.pending = found
         self.files_label.setText(f"ลากมา: พบ {len(found)} ไฟล์")
+        self._sync_pending()
 
     def _enqueue(self):
         if not self.pending:
@@ -313,5 +420,6 @@ class ImportPage(QtWidgets.QWidget):
             added += 1
         self.pending = []
         self.files_label.setText("เพิ่ม job แล้ว")
+        self._sync_pending()
         QtWidgets.QMessageBox.information(self, "นำเข้า", f"เพิ่ม {added} job (ข้าม {skipped})")
         self.job_enqueued.emit()
