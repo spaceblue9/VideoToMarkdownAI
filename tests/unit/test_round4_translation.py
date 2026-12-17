@@ -1077,7 +1077,8 @@ def test_full_pass_replaces_realtime_with_gated_segments(qapp, monkeypatch):
         def __init__(self, opts):
             self.options = opts
 
-        def transcribe(self, path, *, video_id, duration_seconds):
+        def transcribe(self, path, *, video_id, duration_seconds,
+                       progress_callback=None):
             calls.append((str(path), video_id, duration_seconds))
             return SimpleNamespace(language="th", segments=segs)
 
@@ -1154,7 +1155,8 @@ def test_full_pass_auto_votes_language_from_whole_file(qapp, monkeypatch):
             # ผล probe จริงของไฟล์ปัญหา: เพลงช่วงต้น -> th ท้ายไฟล์ 0.85-0.90
             return [("th", 0.90), ("th", 0.85), ("te", 0.23), ("th", 0.88)]
 
-        def transcribe(self, path, *, video_id, duration_seconds):
+        def transcribe(self, path, *, video_id, duration_seconds,
+                       progress_callback=None):
             seen["language_at_transcribe"] = self.options.language
             return SimpleNamespace(language="th", segments=segs)
 
@@ -1190,7 +1192,8 @@ def test_full_pass_config_language_overrides_voting(qapp, monkeypatch):
         def detect_language_votes(self, path):
             raise AssertionError("config language ต้องไม่เรียก vote")
 
-        def transcribe(self, path, *, video_id, duration_seconds):
+        def transcribe(self, path, *, video_id, duration_seconds,
+                       progress_callback=None):
             seen["language_at_transcribe"] = self.options.language
             return SimpleNamespace(language="en", segments=[])
 
@@ -1221,7 +1224,8 @@ def test_full_pass_inconclusive_vote_leaves_auto_and_warns(qapp, monkeypatch):
         def detect_language_votes(self, path):
             return [("es", 0.27), ("ko", 0.30), ("jw", 0.33), ("te", 0.23)]
 
-        def transcribe(self, path, *, video_id, duration_seconds):
+        def transcribe(self, path, *, video_id, duration_seconds,
+                       progress_callback=None):
             seen["language_at_transcribe"] = self.options.language
             return SimpleNamespace(language="th", segments=[])
 
@@ -1272,7 +1276,8 @@ def test_bug47_full_pass_retries_without_vad_when_gate_keeps_nothing(qapp, monke
         def __init__(self, opts):
             self.options = opts
 
-        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None,
+                       progress_callback=None):
             calls.append(vad)
             if vad is None:
                 # ตาม config (VAD on): ท่อนเดียวที่รอดมี nsp เกิน gate
@@ -1323,7 +1328,8 @@ def test_bug47_no_vad_retry_for_short_file(qapp, monkeypatch):
         def __init__(self, opts):
             self.options = opts
 
-        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None,
+                       progress_callback=None):
             calls.append(vad)
             return SimpleNamespace(language="th", language_probability=0.5,
                                    segments=[])
@@ -1354,7 +1360,8 @@ def test_bug47_no_vad_retry_when_vad_already_off(qapp, monkeypatch):
         def __init__(self, opts):
             self.options = opts
 
-        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None,
+                       progress_callback=None):
             calls.append(vad)
             return SimpleNamespace(language="th", language_probability=0.5,
                                    segments=[])
@@ -1384,7 +1391,8 @@ def test_bug47_vad_retry_failure_keeps_first_result(qapp, monkeypatch):
         def __init__(self, opts):
             self.options = opts
 
-        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None,
+                       progress_callback=None):
             calls.append(vad)
             if vad is None:
                 return SimpleNamespace(language="th", language_probability=0.5,
@@ -1428,7 +1436,8 @@ def test_bug47_full_pass_logs_outcome(qapp, monkeypatch, caplog):
         def detect_language_votes(self, path):
             return [("th", 0.90), ("th", 0.85)]
 
-        def transcribe(self, path, *, video_id, duration_seconds, vad=None):
+        def transcribe(self, path, *, video_id, duration_seconds, vad=None,
+                       progress_callback=None):
             return SimpleNamespace(language="th", language_probability=0.9,
                                    segments=segs)
 
@@ -1482,3 +1491,106 @@ def test_full_pass_translate_stops_on_non_transient(qapp, monkeypatch):
     assert out == {}                          # ไม่มีท่อนไหนแปลสำเร็จ
     assert len(errs) == 1 and "API key" in errs[0]
     assert created[0].calls == 1              # non-transient -> ไม่ retry ท่อนที่ 2
+
+
+def test_bug48_full_pass_reports_progress(qapp, monkeypatch):
+    """บั๊ก #48 A: ระหว่างถอดฉบับเต็มต้องแสดงความคืบหน้า % ในสถานะ (เดิมสถานะ
+    นิ่งหลายสิบนาที -> ผู้ใช้เข้าใจว่าแอปค้าง); throttle ทีละ 5% และ clamp
+    ค่า outside range (0..1) ไม่ให้เพี้ยน."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.ui.record_page import RecordPage
+
+    segs = [SimpleNamespace(start=0.0, end=4.0,
+                            text="ท่อนไทยผ่านเกณฑ์ทั้งหมด",
+                            avg_logprob=-0.3, no_speech_prob=0.05,
+                            compression_ratio=1.1)]
+
+    class ProgressEngine:
+        def __init__(self, opts):
+            self.options = opts
+
+        def transcribe(self, path, *, video_id, duration_seconds,
+                       progress_callback=None, vad=None):
+            if progress_callback is not None:
+                # ค่า outside range ต้องถูก clamp + throttle ต้องกันเด้งถี่
+                for frac in (-0.2, 0.01, 0.049, 0.05, 0.31, 0.62, 1.4):
+                    progress_callback(frac)
+            return SimpleNamespace(language="th", language_probability=0.9,
+                                   segments=segs)
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._stt_engine = ProgressEngine(SimpleNamespace(vad=False,
+                                                      language="th"))
+
+    statuses: list[str] = []
+    page._bridge.fullpass_status.connect(statuses.append)
+    page._run_full_pass(Path("rec.wav"), 42.0)
+
+    joined = "\n".join(statuses)
+    assert "5%" in joined                     # 0.05 ถึงเกณฑ์ (+5 จาก 0%)
+    assert "31%" in joined and "62%" in joined
+    assert "100%" in joined                   # 1.4 clamp เป็น 100%
+    assert "140%" not in joined               # clamp บนทำงานจริง
+    assert "-20%" not in joined               # clamp ล่างทำงานจริง
+
+
+def test_bug48_fullpass_eta_format():
+    """บั๊ก #48 A: ETA text ของ full-pass (pure helper) — หลักฐาน probe:
+    full-pass บน CPU ≈ 3-4 เท่าของความยาวไฟล์ → ต้องบอกผู้ใช้ว่าเหลืออีก
+    กี่นาที/วินาที ไม่ใช่นิ่งเงียบหลายสิบนาที."""
+    from app.ui.record_page import format_fullpass_eta
+
+    # ช่วงต้นประเมินไม่แม่น -> ไม่แสดง
+    assert format_fullpass_eta(100.0, 0.05) == ""
+    assert format_fullpass_eta(0.0, 0.5) == ""       # ยังไม่ได้เริ่มจับเวลา
+    # เหลือ < 5 วินาที -> ไม่แสดง (ใกล้เสร็จแล้ว)
+    assert format_fullpass_eta(100.0, 0.99) == ""
+    # นาที: 50% ของ 20 นาที -> เหลือ ~10 นาที
+    assert format_fullpass_eta(600.0, 0.5) == " — คาดว่าเหลืออีก ~10 นาที"
+    # วินาที: 8 วิผ่านมาที่ 50% -> เหลือ ~8 วินาที
+    assert "8 วินาที" in format_fullpass_eta(8.0, 0.5)
+    # ปัดเป็นนาทีเมื่อ >= 60 วิ (100 วิ -> ~2 นาที)
+    assert format_fullpass_eta(100.0, 0.5) == " — คาดว่าเหลืออีก ~2 นาที"
+
+
+def test_bug48_save_unlocked_when_wav_autosaved(qapp, monkeypatch):
+    """บั๊ก #48 B: ปุ่มบันทึก .wav/.md ปลดล็อกทันทีที่ auto-save .wav ลงดิสก์ —
+    ผู้ใช้บันทึกฉบับ realtime ได้ระหว่าง full-pass ยังรัน (เดิมล็อกจนจบ
+    full-pass ซึ่งไฟล์ยาวใช้หลายสิบนาที ดูเหมือนแอปค้าง)."""
+    from pathlib import Path
+
+    from app.ui.record_page import RecordPage
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    assert not page.btn_save_wav.isEnabled()
+    assert not page.btn_save_md.isEnabled()
+
+    page._bridge.auto_saved.emit(r"C:\fake\record_x.wav")  # เส้นทาง worker
+    assert page.btn_save_wav.isEnabled()
+    assert page.btn_save_md.isEnabled()
+    assert page._recorded_wav == Path(r"C:\fake\record_x.wav")
+    assert page._auto_saved_path == r"C:\fake\record_x.wav"
+
+    # จบเซสชันแบบสำเร็จ -> ยังคงปลดล็อก (ผู้ใช้กดบันทึกหลัง full-pass ได้)
+    page._bridge.recorder_done.emit(r"C:\fake\recording.wav", 10.0)
+    assert page.btn_save_wav.isEnabled()
+
+
+def test_bug48_save_relocked_on_record_error(qapp, monkeypatch):
+    """บั๊ก #48 B (ด้านความปลอดภัย): อัดล้มเหลวหลัง auto-save แล้ว ->
+    _finish_ui(error=True) ต้องล็อกปุ่มบันทึกคืน (ไม่มีไฟล์ที่สมบูรณ์ให้บันทึก)."""
+    from app.ui.record_page import RecordPage
+
+    monkeypatch.setattr(RecordPage, "refresh_devices", lambda self: None)
+    page = RecordPage(_cfg("openwebui"))
+    page._bridge.auto_saved.emit(r"C:\fake\r.wav")
+    assert page.btn_save_wav.isEnabled()
+
+    page._bridge.recorder_error.emit("boom")
+    assert not page.btn_save_wav.isEnabled()
+    assert not page.btn_save_md.isEnabled()
+

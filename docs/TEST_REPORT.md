@@ -358,6 +358,22 @@ Probe `probe47_ship.py` เรียก `Recorder.run` ของโค้ดจ�
 
 **หมายเหตุ**: ผู้ใช้ต้อง manual re-test เคสอัดเดิม (วิดีโอ/เสียงที่เล่นตอน 09:48) ยืนยันว่า transcript ไม่ว่างอีก — หลักฐาน user-side จะเพิ่มใน §5m หลัง re-check
 
+## 5m. หลักฐาน manual re-test: บั๊ก #47 ปิด — transcript ไม่ว่างแล้ว + เซสชันเต็มจบสวย (2026-12-17)
+
+ผู้ใช้ re-test บน exe ที่ ship แล้ว (#47, commit `65f5921`) — อัดเซสชันจริง 11:31 (วิดีโอไทย ~6.4 นาที):
+
+| รายการ | ผล | หลักฐาน |
+|---|---|---|
+| #47: transcript ไม่ว่างเปล่า + ภาษาไทยถูกต้อง | **VERIFIED** | screenshot ผู้ใช้: realtime transcript ภาษาไทยอ่านออก + คำแปลไทย, สถานะ "ภาษา: th (ล็อกทั้งเซสชัน) · ตัดท่อน…39" (เดิม: ว่างเปล่า + ล็อก 'en') |
+| capture wall-vs-file ratio ในเซสชันจริง | **VERIFIED** | app.log 11:31:53 `record capture finished: wall=385.9s file=385.7s ratio=0.999` (เดิม 2.136) |
+| full-pass language vote ทั้งไฟล์ | **VERIFIED** | app.log 11:34:01 `votes=[('th',0.99)×4] -> 'th'` (prob ~0.99 ทุก slice) |
+| full-pass จบครบ + แปล | **VERIFIED** | app.log: transcribe(vad=True) 101 raw segments @11:56:15 → gate kept=46 (unclear=52 foreign=3 repetitive=0) → translate 46 ท่อน (httpx 200 ทุกคำขอ) → `full-pass done: 46 segments` @11:58:03 |
+| auto-save .wav (#45 C) | **VERIFIED** | `output-program/record_20261217_113348.wav` 64.9 MB |
+
+**อาการใหม่ที่พบจากเซสชันนี้** (ไม่ใช่ regression ของ #47): full-pass transcribe ใช้เวลา 22 นาที 14 วิบนไฟล์ 385.7 วิ (3.45x realtime) ระหว่างนั้นสถานะไม่แสดง progress + ปุ่มบันทึกล็อก → ผู้ใช้รายงาน "โปรแกรมเหมือนค้าง/ช้า" → เปิดติดตามเป็น **บั๊ก #48** (ดู TASK_STATUS)
+
+**บั๊ก #47 ปิดอย่างเป็นทางการ 2026-12-17** — ผู้ใช้ยืนยันด้วยตาเห็นผล Thai ที่ถูกต้องบน exe ที่ ship จริง
+
 ## 6. บั๊กที่พบและแก้จาก tests ระหว่างพัฒนา
 
 1. `db.migrate()` query `schema_version` ก่อนตารางเกิด → bootstrap ก่อน

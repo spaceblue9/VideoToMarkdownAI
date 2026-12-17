@@ -54,6 +54,25 @@ log = logging.getLogger(__name__)
 FULL_PASS_VAD_FALLBACK_MIN_SECONDS = 20.0
 
 
+def format_fullpass_eta(elapsed_s: float, frac: float) -> str:
+    """บั๊ก #48 A: ประเมินเวลาที่เหลือของ full-pass (pure — test ได้ง่าย).
+
+    หลักฐานเครื่องผู้ใช้ (medium+int8 บน CPU, probe 2026-12-17): full-pass ใช้
+    เวลา ~3-4 เท่าของความยาวไฟล์ (ไฟล์ 6.4 นาที ≈ 22+ นาที) และ VAD on/off
+    ไม่ได้ช่วย (ต้นเหตุ = cost ของโมเดลต่อ 30s window) — ถ้าไม่แสดง ETA
+    ผู้ใช้จะเข้าใจว่าแอปค้าง; ช่วงต้น (frac <= 0.10) ประเมินไม่แม่นพอ
+    จึงไม่แสดง, ที่เหลือ < 5 วินาทีก็ไม่แสดง
+    """
+    if frac <= 0.10 or elapsed_s <= 0.0:
+        return ""
+    remain = elapsed_s / frac * (1.0 - frac)
+    if remain < 5.0:
+        return ""
+    if remain >= 60.0:
+        return f" — คาดว่าเหลืออีก ~{remain / 60.0:.0f} นาที"
+    return f" — คาดว่าเหลืออีก ~{remain:.0f} วินาที"
+
+
 def rolling_context(texts: list[str], max_chars: int = 200) -> str:
     """Round 4.1: context จากท่อนที่ถอดแล้วล่าสุด (pure — test ได้ง่าย).
 
@@ -716,7 +735,8 @@ class RecordPage(QtWidgets.QWidget):
             if saved is not None:
                 self._bridge.auto_saved.emit(str(saved))
             # บั๊ก #45 A: สรุปฉบับเต็ม pass เดียว (ก่อน recorder_done เพื่อให้
-            # GUI แสดงสถานะครบแล้วค่อย enable ปุ่มบันทึก)
+            # GUI แสดงสถานะครบ) — บั๊ก #48 B: ปุ่มบันทึกถูกเปิดตั้งแต่
+            # auto_saved (_on_auto_saved) ไม่รอจนจบ full-pass อีก
             self._run_full_pass(wav_path, duration)
             self._bridge.recorder_done.emit(str(wav_path), duration)
         except Exception as e:
@@ -827,7 +847,8 @@ class RecordPage(QtWidgets.QWidget):
 
         self._bridge.fullpass_status.emit(
             "กำลังสรุปฉบับเต็ม: ถอดเสียงทั้งเซสชันใน pass เดียว "
-            "(ใช้เวลาระดับเดียวกับตอนอัด — ข้อความจะเปลี่ยนเป็นฉบับสะอาดเมื่อเสร็จ)")
+            "(บน CPU ใช้เวลาหลายเท่าความยาวไฟล์ — จะแสดง % และความคืบหน้าด้านล่าง, "
+            "ระหว่างรอบันทึกฉบับ realtime หรือใช้เมนูอื่นได้)")
         cfg_lang = (self.cfg.stt_language or "").strip().lower()
         log.info("full-pass start: file=%s duration=%.1fs cfg_lang=%r",
                  wav_path, duration, cfg_lang)
@@ -870,9 +891,25 @@ class RecordPage(QtWidgets.QWidget):
             # สันนิษฐานจากทั้งไฟล์; "" = ปล่อย engine auto-detect ตามเดิม
             opts.language = effective_language
         vad_enabled = bool(getattr(opts, "vad", False))
+        # บั๊ก #48 A: แสดงความคืบหน้าการถอดฉบับเต็มในสถานะ (เดิมสถานะนิ่ง
+        # หลายสิบนาที → ผู้ใช้เข้าใจว่าแอปค้าง; throttle ทีละ 5% + ETA จาก
+        # หลักฐาน probe: full-pass บน CPU ≈ 3-4 เท่าของความยาวไฟล์)
+        prog_state = {"pct": -5, "t0": time.time()}
+
+        def _progress(frac: float) -> None:
+            frac = max(0.0, min(1.0, frac))
+            pct = int(frac * 100)
+            if pct >= prog_state["pct"] + 5:
+                prog_state["pct"] = pct
+                eta = format_fullpass_eta(time.time() - prog_state["t0"], frac)
+                self._bridge.fullpass_status.emit(
+                    f"กำลังถอดฉบับเต็ม… {pct}%{eta} — อย่าเพิ่งปิดแอป "
+                    "(กดบันทึกไฟล์เสียง/Transcript ได้แล้ว = บันทึกฉบับ realtime)")
+
         try:
             t = engine.transcribe(wav_path, video_id="record-full",
-                                  duration_seconds=duration)
+                                  duration_seconds=duration,
+                                  progress_callback=_progress)
         except Exception as e:
             log.exception("full-pass: transcribe ล้มเหลว: %s", wav_path)
             self._bridge.fullpass_error.emit(str(e))
@@ -894,7 +931,8 @@ class RecordPage(QtWidgets.QWidget):
                         "vad=True) -> retry ด้วย vad=False", duration)
             try:
                 t2 = engine.transcribe(wav_path, video_id="record-full",
-                                       duration_seconds=duration, vad=False)
+                                       duration_seconds=duration, vad=False,
+                                       progress_callback=_progress)
                 log.info("full-pass retry(vad=False): %d raw segments",
                          len(t2.segments))
                 segs, gate = self._gate_full_pass_segments(t2, effective_language)
@@ -1117,8 +1155,16 @@ class RecordPage(QtWidgets.QWidget):
             f"สรุปฉบับเต็มไม่สำเร็จ: {msg} — แสดงฉบับ realtime แทน")
 
     def _on_auto_saved(self, path: str):
-        """บั๊ก #45 C: จด path .wav ที่ save อัตโนมัติ (แสดงในสถานะตอนอัดเสร็จ)."""
+        """บั๊ก #45 C: จด path .wav ที่ save อัตโนมัติ (แสดงในสถานะตอนอัดเสร็จ).
+
+        บั๊ก #48 B: ปลดล็อกปุ่มบันทึกทันทีที่ .wav ลงดิสก์ — ผู้ใช้บันทึกฉบับ
+        realtime ได้โดยไม่ต้องรอ full-pass จบ (สถานะบรรทัดบนยังเตือนว่าจะถูก
+        แทนที่ด้วยฉบับสะอาดเมื่อเสร็จ; ก่อนหน้านี้ปุ่มล็อกจนจบ full-pass ซึ่ง
+        บนไฟล์ยาวๆ ใช้เวลาหลายสิบนาที ดูเหมือนแอปค้าง)
+        """
         self._auto_saved_path = path
+        self._recorded_wav = Path(path)
+        self._set_save_enabled(True)
 
     def _on_error(self, msg: str):
         self._finish_ui(f"อัดไม่สำเร็จ: {msg}", error=True)
