@@ -400,3 +400,26 @@ def test_cli_url_invalid_rc1(monkeypatch):
 
     rc = main(["--url", "https://evil.example.com/watch?v=x"])
     assert rc == 1
+
+
+# --- บั๊ก #59: ขอบล่างเวอร์ชัน yt-dlp ที่ bundle ใน exe ---
+def test_installed_ytdlp_meets_minimum():
+    """YouTube เปลี่ยน player → yt-dlp เก่า (2026.3.x) ล้ม HTTP 403 ทุกคลิป (#59).
+
+    exe bundle yt-dlp จาก .venv ตอน build (PyInstaller) — ถ้า venv มีเวอร์ชันเก่า
+    exe ที่ ship จะพังโดยที่ไม่มีใครทราบ เทสต์นี้ทำให้ "venv เวอร์ชันเก่า" กลายเป็น
+    เทสต์แดงก่อน build เสมอ. ขอบล่าง 2026.12.12 = เวอร์ชันที่ดาวน์โหลดคลิปที่
+    ล้มจริงสำเร็จแล้ว 2026-12-18
+    """
+    import re
+
+    import yt_dlp
+
+    m = re.match(r"(\d{4})\.(\d+)", yt_dlp.version.__version__)
+    assert m, f"รูปแบบเวอร์ชัน yt-dlp ไม่คาดคิด: {yt_dlp.version.__version__}"
+    year, month = int(m.group(1)), int(m.group(2))
+    assert (year, month) >= (2026, 12), (
+        f"yt-dlp {yt_dlp.version.__version__} เก่ากว่าขอบล่าง 2026.12 — "
+        "YouTube จะตอบ 403 ทุกคลิป (บั๊ก #59); แก้: "
+        ".venv\\Scripts\\python -m pip install -U yt-dlp แล้ว build ใหม่"
+    )

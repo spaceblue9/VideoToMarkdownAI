@@ -19,7 +19,7 @@ dependencies = [
     "av>=16.1,<19",  # faster-whisper 1.2.1 passes metadata_errors (removed in PyAV 19)
     "PySide6-Essentials>=6.6",
     "pyaudiowpatch>=0.2.12",  # Round 3: WASAPI loopback capture (Windows)
-    "yt-dlp>=2026.1",         # #50: ดาวน์โหลด YouTube → pipeline เดิม
+    "yt-dlp>=2026.12.12",    # #50/#59: ดาวน์โหลด YouTube → pipeline เดิม; >=2026.12.12 จำเป็นต่อ player ใหม่ของ YouTube (เก่า = HTTP 403 ทุกคลิป)
 ]
 
 [project.optional-dependencies]

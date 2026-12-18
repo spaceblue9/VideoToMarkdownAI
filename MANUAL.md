@@ -69,7 +69,7 @@
 2. ดู badge ใต้ checkbox — ระบุว่าข้อความจะถูก**ส่งไปแปลที่ provider ใด (URL ใด)**; ถ้าใช้ไม่ได้ (ยังไม่ได้ตั้ง provider / OpenRouter ยังไม่ opt-in) จะบอกเหตุผลและติ๊กให้ไม่ได้
 3. ระหว่างอัด ข้อความที่ถอดได้จะแสดง 2 บรรทัด: ต้นฉบับ + คำแปล (บรรทัด `⟶`)
 4. Privacy: ส่งเฉพาะ**ข้อความ** (ไม่ใช่ไฟล์เสียง) ไปที่ AI provider ที่คุณตั้งไว้เอง; ถ้า provider ล้มระหว่างทาง ระบบจะลองใหม่ 2 ครั้ง (รอ 2 วิแล้ว 5 วิ) สำหรับ error ชั่วคราว (เครือข่าย/TLS/timeout/เซิร์ฟเวอร์ไม่ว่าง) ก่อนหยุดแปลพร้อมแจ้ง (การอัด/ถอดเสียงยังทำงานต่อ) — ไม่มีสลับ cloud เอง; ถ้าขึ้นเรื่อง certificate ให้ตรวจ CA bundle ใน Settings → Provider แล้วกด Test Connection
-5. Transcript ที่บันทึก .md จะมีทั้งต้นฉบับและ "แปล:" kèm timestamp
+5. Transcript ที่บันทึก .md จะมีทั้งต้นฉบับและ "แปล:" พร้อม timestamp
 
 ## 3. Queue — ดูความคืบหน้า / ควบคุมงาน
 
@@ -175,6 +175,7 @@ python scripts\set_provider_key.py
 | เปิดแอปแล้ว STT report model not found | reinstall แล้ว copy model: ดู README.md §3.1 |
 | provider เชื่อมไม่ได้ / TLS error | ตรวจ URL + CA cert ใน Settings; server self-signed ต้องมี `certs\*.pem` |
 | `self-signed certificate in certificate chain` | มี proxy ดัก TLS กลางทาง (มักเป็น proxy ขององค์กรบนเครื่อง — browser ข้ามได้เพราะอยู่รายการยกเว้น แต่แอปไม่สืบทอด proxy ระบบ): ถ้าเครือข่ายบังคับ proxy ให้กรอก Proxy URL + เพิ่ม CA ของ proxy ในช่อง CA bundle; ถ้าเชื่อมต่อตรงได้ให้เว้น Proxy ว่างแล้วกด Test Connection ใหม่ |
+| ดาวน์โหลด YouTube ล้ม HTTP 403 | yt-dlp (ตัวดาวน์โหลด YouTube) ถูกตรึงเวอร์ชันไว้ในแอป — อัปเดตแอปเป็นเวอร์ชันล่าสุด (บั๊ก #59: build 2026-12-18 อัปเดตเป็น 2026.12.12 แล้ว) |
 | คลิก videomd:// ไม่เปิดวิดีโอ | Register handler (ข้อ 7) + ติดตั้ง mpv/VLC |
 | งาน failed ตอน STT | ตรวจว่าไฟล์วิดีโอไม่เสีย; ดู log ที่ `%LOCALAPPDATA%\VideoToMarkdownAI\logs\app.log` |
 | preview ไม่แสดงภาพ | ภาพต้องอยู่ในโฟลเดอร์เดียวกับไฟล์ .md (relative path) |

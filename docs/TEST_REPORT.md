@@ -1,5 +1,14 @@
 # TEST_REPORT — ผลการทดสอบจริง
 
+## #59 YouTube 403 — yt-dlp ที่ bundle ใน exe เก่าเกินไป (2026-12-18 +07:00)
+
+- อาการ: ผู้ใช้วาง `https://www.youtube.com/watch?v=Vx0TvDptVWc` → "โหลดไม่สำเร็จ: YouTube ส่ง HTTP 403" (error map ภาษาไทยทำงานถูกต้อง — ต้นเหตุอยู่ที่ dependency)
+- สืบสวน: reproduce 403 ด้วย yt-dlp 2026.3.17 ใน .venv ทั้ง direct (`NO_PROXY=*`) และผ่าน registry proxy; คลิป "Me at the zoo" (`jNQXAC9IVRw`) ที่ดาวน์โหลดสำเร็จเมื่อ 2026-12-17 ก็ล้มเหมือนกัน → ไม่ใช่ IP/คลิป/เครือข่าย = เวอร์ชันเก่าไม่รองรับ player ใหม่ของ YouTube (yt-dlp เตือนว่า "YouTube extraction without a JS runtime has been deprecated, and some formats may be missing")
+- แก้: `pip install -U yt-dlp` → **2026.12.12** (pypi เข้าตรงไม่ได้ — Connection reset; ผ่าน proxy `muproxy-basic.mahidol:8080` ได้) → retest `-f bestaudio/best` สำเร็จทั้ง direct และผ่าน proxy (42.86 MiB webm); yt-dlp เก่า + `--extractor-args youtube:player_client=tv` = "The page needs to be reloaded"
+- หลักฐานจริง (โค้ดแอป): `download_youtube()` (app/media/youtube.py) + ffmpeg ที่ bundle → คลิปผู้ใช้ `สรุป คิดเร็วพูดฉลาด ... [Vx0TvDptVWc].webm` 44.94 MB ใน 2.5 วิ
+- regression: `test_installed_ytdlp_meets_minimum` (ขอบล่าง 2026.12) — ถ้า .venv มี yt-dlp เก่า เทสต์แดงทันทีทั้งก่อน build; pyproject ยกขอบล่าง `>=2026.12.12`
+- suite: **551 passed + 4 skipped in 42.19s**, ruff All checks passed, encoding 0
+
 ## #58 ERR19 — ต้นเหตุ system proxy สืบทอดเงียบ ๆ + การแก้ (2026-12-18 09:40 +07:00)
 
 - หลักฐาน: log #57 ณ 09:15:51 — ฟอร์มถูกทุกช่อง (`url=https://172.29.84.14/api/models ca_bundle=...pem proxy=(empty)`) แต่ล้ม ERR19; traceback ชี้ `httpcore\_async\http_proxy.py` = ผ่าน proxy; probe: `getproxies_registry()` → `{http/https/ftp: http://muproxy-basic.mahidol:8080}`; `getproxies()` = `getproxies_environment() or getproxies_registry()` → shell dev มี `NO_PROXY` → direct (401 ผ่าน), process ที่เปิดจาก explorer (ไม่มี env proxy) → registry → httpx mounts `{'http://', 'https://'}` → MITM → ERR19; ProxyOverride มี `https://172.29.84.14` (browser bypass) แต่ httpx ไม่อ่าน; proxy :8080 TCP ตอบแต่ CONNECT ไม่ผ่าน (ReadTimeout)

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed — #59 ดาวน์โหลด YouTube ล้ม HTTP 403 เพราะ yt-dlp ที่ bundle เก่าเกินไป (2026-12-18)
+- ต้นเหตุ: exe bundle yt-dlp จาก .venv (2026.3.17); YouTube เปลี่ยน player → เวอร์ชันเก่าได้ 403 ทุกคลิป (reproduce รวมคลิปที่ดาวน์โหลดได้เมื่อวาน — ไม่ใช่เครือข่าย/IP/คลิป; direct และผ่าน proxy ล้มเหมือนกัน)
+- แก้: อัปเดต .venv → yt-dlp 2026.12.12; pyproject ยกขอบล่าง `>=2026.12.12`; เทสต์ regression ตรวจเวอร์ชันติดตั้งจริง ≥ ขอบล่าง (กันกรณี venv เวอร์ชันเก่า → exe ที่ ship พังเงียบ ๆ)
+- หลักฐานจริง: `download_youtube()` คลิปผู้ใช้ = 44.94 MB webm/2.5 วิ; สำเร็จทั้ง direct + ผ่าน proxy; suite 551 passed/4 skipped
+
 ### Fixed — #58 Test Connection ล้ม ERR19 เพราะแอปสืบทอด system proxy แบบเงียบ ๆ (2026-12-18)
 - ต้นเหตุ: httpx default `trust_env=True` อ่าน WinINET registry เมื่อไม่มี proxy env vars (`urllib.getproxies()` = env or registry) → แอปส่งทุก request ผ่าน MITM proxy ขององค์กร (`muproxy-basic.mahidol:8080`) แม้ช่อง Proxy ในฟอร์มว่างเปล่า → `self-signed certificate in certificate chain` (ERR19); browser ใช้ได้เพราะ ProxyOverride ยกเว้นโฮสต์นั้น แต่ httpx ไม่ลิสต์นั้น
 - แก้: `http_client()` ตั้ง `trust_env=False` — ช่อง Proxy ว่าง = direct เสมอ, กรอก = ใช้ตัวนั้นเท่านั้น (explicit); `diagnose()` เพิ่ม hint "พบ system proxy" ในข้อความ error เมื่อตรวจพบ (`detect_system_proxy()`); hint ช่อง Proxy ใน UI ระบุ policy ใหม่ (ว่าง = direct)

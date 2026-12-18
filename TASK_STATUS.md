@@ -1,5 +1,13 @@
 # TASK_STATUS — Video to Markdown AI
 
+## บั๊ก #59 — กดดาวน์โหลด YouTube แล้วล้ม HTTP 403: yt-dlp ที่ bundle ใน exe เก่าเกินไป — ส่งมอบ 2026-12-18
+
+- [x] ต้นเหตุ (พิสูจน์แล้ว): exe bundle yt-dlp จาก .venv ตอน build = เวอร์ชัน 2026.3.17; YouTube เปลี่ยนระบบ player (ไม่รองรับ extraction ที่ไม่มี JS runtime + ยกเลิก client เก่า) → yt-dlp เก่าได้ 403 **ทุกคลิป** — reproduce ได้ทั้งคลิปผู้ใช้ (`Vx0TvDptVWc`) และ "Me at the zoo" ที่ยังดาวน์โหลดได้เมื่อ 2026-12-17; ทดสอบทั้ง direct (`NO_PROXY=*`) และผ่าน registry proxy → ล้มเหมือนกันทั้งสองโหมด = ไม่ใช่ปัญหาเครือข่าย/IP/คลิป
+- [x] แก้: อัปเดต yt-dlp ใน .venv → **2026.12.12** (pypi เข้าตรงไม่ได้ — Connection reset; ติดตั้งผ่าน proxy `muproxy-basic.mahidol:8080`); pyproject ยกขอบล่าง `yt-dlp>=2026.12.12`; เทสต์ regression `test_installed_ytdlp_meets_minimum` ตรวจว่าเวอร์ชันที่ติดตั้งจริง ≥ ขอบล่าง (exe bundle จาก .venv → ถ้า venv เวอร์ชันเก่า exe ที่ ship พังเงียบ ๆ → เทสต์นี้ทำให้เป็นแดงก่อน build)
+- [x] หลักฐานจริง (โค้ดแอป + เน็ต): `download_youtube()` (app/media/youtube.py) + ffmpeg ที่ bundle → คลิปผู้ใช้ `สรุป คิดเร็วพูดฉลาด ... [Vx0TvDptVWc].webm` **44.94 MB ใน 2.5 วิ**; ยืนยันเพิ่มจาก CLI: yt-dlp ใหม่ดาวน์โหลดสำเร็จทั้ง direct และผ่าน proxy (42.86 MiB), yt-dlp เก่า + `player_client=tv` = "The page needs to be reloaded"
+- [x] เทสต์ +1 → suite **551 passed + 4 skipped**, ruff clean, guard 0
+- [ ] build + install + ผู้ใช้กดลิงก์ YouTube ซ้ำ → ดาวน์โหลดสำเร็จ
+
 ## บั๊ก #58 — ERR19 "self-signed certificate in certificate chain": แอปสืบทอด system proxy แบบเงียบ ๆ — ส่งมอบ 2026-12-18
 
 - [x] ต้นเหตุจริง (พิสูจน์จาก log #57 + probe): ฟอร์มถูกทุกช่อง (url https, CA ถูกต้อง, proxy ว่าง) แต่ traceback แสดง `httpcore\_async\http_proxy.py` = แอปส่ง traffic ผ่าน proxy; กลไก: `urllib.getproxies()` = env ก่อน → ถ้าไม่มี env จึงอ่าน WinINET registry (ProxyEnable=1 → `muproxy-basic.mahidol:8080`) → httpx `trust_env=True` (default) สืบทอด → MITM proxy ส่ง self-signed cert ของตัวเอง → ERR19; browser ใช้ได้เพราะ ProxyOverride ยกเว้น `https://172.29.84.14` แต่ httpx ไม่อ่านลิสต์นั้น; probe ฝั่ง dev ผ่านหมดเพราะ shell มี env `NO_PROXY` (บล็อกการอ่าน registry) → ดูเหมือน "ผมผ่านแต่คุณไม่ผ่าน"
