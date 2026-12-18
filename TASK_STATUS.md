@@ -7,7 +7,7 @@
 - [x] หลักฐานจริง (โค้ดแอป + เน็ต): `download_youtube()` (app/media/youtube.py) + ffmpeg ที่ bundle → คลิปผู้ใช้ `สรุป คิดเร็วพูดฉลาด ... [Vx0TvDptVWc].webm` **44.94 MB ใน 2.5 วิ**; ยืนยันเพิ่มจาก CLI: yt-dlp ใหม่ดาวน์โหลดสำเร็จทั้ง direct และผ่าน proxy (42.86 MiB), yt-dlp เก่า + `player_client=tv` = "The page needs to be reloaded"
 - [x] เทสต์ +1 → suite **551 passed + 4 skipped**, ruff clean, guard 0
 - [x] build + install (selftest rc=0, open-url smoke rc=2, INSTALL OK, โมเดล STT restore 8 ไฟล์/1.92GB, แอปเปิดใหม่ PID 42156) + commit `8fede69` push main แล้ว
-- [ ] ผู้ใช้กดลิงก์ YouTube ซ้ำ → ดาวน์โหลดสำเร็จ (รอผู้ใช้ยืนยัน)
+- [x] ผู้ใช้กดลิงก์ YouTube ซ้ำ → **ใช้งานได้ดีทั้งหมด** (ยืนยัน 2026-12-18 14:46 — "ทดลองแล้วใช้งานได้ดีทั้งหมดแล้ว")
 
 ## บั๊ก #58 — ERR19 "self-signed certificate in certificate chain": แอปสืบทอด system proxy แบบเงียบ ๆ — ส่งมอบ 2026-12-18
 
