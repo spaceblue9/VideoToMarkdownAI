@@ -19,7 +19,7 @@ from ..core.errors import (
     ResponseFormatError,
 )
 from ..storage import secrets
-from .base import http_client, translate_http_error, with_retry
+from .base import detect_system_proxy, http_client, translate_http_error, with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -79,12 +79,18 @@ class OpenWebUIProvider:
             # ทั้งสองกรณี → misleading (เคสจริง 2026-12-18: server ทำงานปกติแต่
             # ข้อความบอกว่าไม่ทำงาน) — แยกสาเหตุจริง: TLS/cert vs network
             msg = str(e)
+            # บั๊ก #58: แจ้งเมื่อเครื่องมี system proxy เปิดอยู่ (เช่น องค์กรบังคับ
+            # MITM proxy) — แอปไม่สืบทอด proxy นั้นเงียบ ๆ แต่ผู้ใช้กรอกช่อง Proxy ได้
+            sys_proxy = detect_system_proxy()
+            proxy_hint = (f" หมายเหตุ: พบ system proxy ของเครื่อง ({sys_proxy}) — "
+                          f"ถ้าเครือข่ายบังคับ proxy ให้กรอกช่อง 'Proxy URL' "
+                          f"(และอาจต้องเพิ่ม CA ของ proxy ในช่อง 'CA bundle' ด้วย)") if sys_proxy else ""
             if "ssl" in msg.lower() or "certificate" in msg.lower():
                 return False, (f"TLS/ใบรับรองไม่ผ่าน ({msg[:160]}) — "
                                f"ตรวจว่าช่อง 'CA bundle' ชี้ไฟล์ .pem ของ server ถูกต้อง "
-                               f"(ใบรับรองลงนามเอง); ตัว server อาจยังทำงานปกติ")
+                               f"(ใบรับรองลงนามเอง); ตัว server อาจยังทำงานปกติ{proxy_hint}")
             return False, (f"เชื่อมต่อ server ไม่ได้ ({msg[:160]}) — "
-                           f"ตรวจ base_url หรือว่า server ยังไม่ทำงาน")
+                           f"ตรวจ base_url หรือว่า server ยังไม่ทำงาน{proxy_hint}")
         except httpx.HTTPError as e:
             logger.warning("diagnose: http_error url=%s err=%r", url, e, exc_info=True)
             return False, (f"เชื่อมต่อ/TLS ล้มเหลว ({type(e).__name__}: {str(e)[:160]}) — "

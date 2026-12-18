@@ -158,7 +158,8 @@ class ProviderSettingsPage(QtWidgets.QWidget):
         proxy_w.setLayout(proxy_row)
         proxy_hint = QtWidgets.QLabel(
             "จำเป็นเมื่อเครือข่ายบังคับผ่าน proxy องค์กร (เบราว์เซอร์ใช้ได้แต่แอป-connect ไม่ได้) — "
-            "ดูค่าได้จาก Windows Settings → Network → Proxy")
+            "ดูค่าได้จาก Windows Settings → Network → Proxy; "
+            "เว้นว่าง = แอปเชื่อมต่อตรง ไม่สืบทอด proxy ของระบบ")
         proxy_hint.setWordWrap(True)
         self.key_edit = QtWidgets.QLineEdit()
         self.key_edit.setEchoMode(QtWidgets.QLineEdit.Password)

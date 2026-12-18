@@ -146,7 +146,7 @@
 - **Settings** เรียบเรียงเป็นการ์ด (แบบ Meetily):
   - **การแสดงผล**: เลือกขนาดตัวอักษรทั้งแอป (ปกติ/ใหญ่/ใหญ่ขึ้น/ใหญ่มาก) — **เปลี่ยนทันที ไม่ต้อง restart** และจำค่าไว้ใช้ครั้งถัดไป
   - **Speech-to-Text (STT)**: เลือกโมเดลถอดเสียงที่ทำงานในเครื่อง — combo แสดงเฉพาะโมเดลที่ติดตั้งจริงในเครื่อง (`tools\models\faster-whisper-*`); ค่าที่เลือก persist ทันทีและมีผลกับงานถัดไป — ถ้าต้องการโมเดลใหม่ (เช่น `medium`) ต้องคัดลอกโฟลเดอร์โมเดลเข้า `...\VideoToMarkdownAI\_internal\tools\models\` ก่อนจึงจะเลือกได้
-  - **AI Provider**: ตั้ง provider (Open WebUI/Ollama/LM Studio/OpenRouter), URL, model, โฟลเดอร์ output, TLS CA (ถ้าเป็น self-signed), Proxy URL (เครือข่ายองค์กร), ทดสอบการเชื่อมต่อ (ถ้าไม่ผ่านจะบอก**สาเหตุจริง**: key/prefix ผิด, TLS, timeout ฯลฯ)
+  - **AI Provider**: ตั้ง provider (Open WebUI/Ollama/LM Studio/OpenRouter), URL, model, โฟลเดอร์ output, TLS CA (ถ้าเป็น self-signed), Proxy URL (เครือข่ายองค์กร — **เว้นว่าง = เชื่อมต่อตรง ไม่สืบทอด proxy ของระบบ**), ทดสอบการเชื่อมต่อ (ถ้าไม่ผ่านจะบอก**สาเหตุจริง**: key/prefix ผิด, TLS, timeout ฯลฯ)
 - **About**: ข้อมูลแอป + ปุ่ม Register/Unregister ลิงก์ `videomd://` (ไม่ต้องใช้ admin — บันทึกระดับผู้ใช้ HKCU)
 
 ## 6. API key (สำคัญ — ความปลอดภัย)
@@ -174,6 +174,7 @@ python scripts\set_provider_key.py
 |---|---|
 | เปิดแอปแล้ว STT report model not found | reinstall แล้ว copy model: ดู README.md §3.1 |
 | provider เชื่อมไม่ได้ / TLS error | ตรวจ URL + CA cert ใน Settings; server self-signed ต้องมี `certs\*.pem` |
+| `self-signed certificate in certificate chain` | มี proxy ดัก TLS กลางทาง (มักเป็น proxy ขององค์กรบนเครื่อง — browser ข้ามได้เพราะอยู่รายการยกเว้น แต่แอปไม่สืบทอด proxy ระบบ): ถ้าเครือข่ายบังคับ proxy ให้กรอก Proxy URL + เพิ่ม CA ของ proxy ในช่อง CA bundle; ถ้าเชื่อมต่อตรงได้ให้เว้น Proxy ว่างแล้วกด Test Connection ใหม่ |
 | คลิก videomd:// ไม่เปิดวิดีโอ | Register handler (ข้อ 7) + ติดตั้ง mpv/VLC |
 | งาน failed ตอน STT | ตรวจว่าไฟล์วิดีโอไม่เสีย; ดู log ที่ `%LOCALAPPDATA%\VideoToMarkdownAI\logs\app.log` |
 | preview ไม่แสดงภาพ | ภาพต้องอยู่ในโฟลเดอร์เดียวกับไฟล์ .md (relative path) |

@@ -1,5 +1,12 @@
 # TEST_REPORT — ผลการทดสอบจริง
 
+## #58 ERR19 — ต้นเหตุ system proxy สืบทอดเงียบ ๆ + การแก้ (2026-12-18 09:40 +07:00)
+
+- หลักฐาน: log #57 ณ 09:15:51 — ฟอร์มถูกทุกช่อง (`url=https://172.29.84.14/api/models ca_bundle=...pem proxy=(empty)`) แต่ล้ม ERR19; traceback ชี้ `httpcore\_async\http_proxy.py` = ผ่าน proxy; probe: `getproxies_registry()` → `{http/https/ftp: http://muproxy-basic.mahidol:8080}`; `getproxies()` = `getproxies_environment() or getproxies_registry()` → shell dev มี `NO_PROXY` → direct (401 ผ่าน), process ที่เปิดจาก explorer (ไม่มี env proxy) → registry → httpx mounts `{'http://', 'https://'}` → MITM → ERR19; ProxyOverride มี `https://172.29.84.14` (browser bypass) แต่ httpx ไม่อ่าน; proxy :8080 TCP ตอบแต่ CONNECT ไม่ผ่าน (ReadTimeout)
+- แก้: `http_client()` → `trust_env=False` (ช่อง Proxy ว่าง = direct เสมอ) + `detect_system_proxy()` + hint ใน `diagnose()` ทั้ง 2 branch + hint ช่อง Proxy ใน UI
+- เทสต์ +11 (`test_provider_base.py` ใหม่ 8 + openwebui 3) → suite **550 passed + 4 skipped in 39.79s**, ruff All checks passed, encoding 0
+- หมายเหตุวินิจฉัย: ข้อสรุป "ผมผ่านแต่คุณไม่ผ่าน" มีสาเหตุ — NO_PROXY ใน dev shell บล็อกการอ่าน registry; เทสต์/probe ต้องรันด้วย env สะอาดในอนาคต (ลบ NO_PROXY หรือทดสอบใน process ที่ไม่มี env proxy)
+
 ## #57 Test Connection — logging ทุกชั้นความล้มเหลว (2026-12-18 09:05 +07:00)
 
 - Background: ผู้ใช้รายงาน ERR19 "self-signed certificate in certificate chain" จาก Test Connection ทั้งที่ probe ทุกทางผ่าน (server TLS 1.3 OK + CA ถูกต้อง → 401/200, certifi → ERR20 คงที่ ×6, ไม่มี proxy env/winhttp/user-machine, config ถูกต้องทุกช่อง, `AppConfig.load()+diagnose()` → "เชื่อมต่อสำเร็จ") และ app.log ไม่มีอะไรเลยนอกจาก 504 เวลา 08:37 → การล้มเหลวที่ชั้น TLS/TCP ไม่ทิ้งร่องรอย (httpx log เฉพาะคำขอที่ได้ response)

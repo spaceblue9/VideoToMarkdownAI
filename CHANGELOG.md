@@ -4,12 +4,17 @@
 
 ## [Unreleased]
 
+### Fixed — #58 Test Connection ล้ม ERR19 เพราะแอปสืบทอด system proxy แบบเงียบ ๆ (2026-12-18)
+- ต้นเหตุ: httpx default `trust_env=True` อ่าน WinINET registry เมื่อไม่มี proxy env vars (`urllib.getproxies()` = env or registry) → แอปส่งทุก request ผ่าน MITM proxy ขององค์กร (`muproxy-basic.mahidol:8080`) แม้ช่อง Proxy ในฟอร์มว่างเปล่า → `self-signed certificate in certificate chain` (ERR19); browser ใช้ได้เพราะ ProxyOverride ยกเว้นโฮสต์นั้น แต่ httpx ไม่ลิสต์นั้น
+- แก้: `http_client()` ตั้ง `trust_env=False` — ช่อง Proxy ว่าง = direct เสมอ, กรอก = ใช้ตัวนั้นเท่านั้น (explicit); `diagnose()` เพิ่ม hint "พบ system proxy" ในข้อความ error เมื่อตรวจพบ (`detect_system_proxy()`); hint ช่อง Proxy ใน UI ระบุ policy ใหม่ (ว่าง = direct)
+- เทสต์ +11 → 550 passed/4 skipped, ruff/encoding ผ่าน
+
 ### Fixed — #57 Test Connection ไม่ทิ้งร่องรอยใน log เมื่อล้มเหลว (2026-12-18)
 - `diagnose()` เดิมไม่บันทึกอะไรเลยเมื่อ connect ล้มที่ชั้น TLS/TCP (httpx log เฉพาะคำขอที่ได้ HTTP response) → ผู้ใช้เห็น error แต่วินิจฉัยจาก log ไม่ได้; เพิ่ม log INFO ตอนเริ่ม (url + ca_bundle + proxy ที่ใช้จริงจากฟอร์ม) + WARNING ทุก branch ล้มเหลวพร้อม exception เต็ม + INFO ตอนสำเร็จ
 - เทสต์ยืนยัน API key ไม่หลุดเข้า log (security AC); suite 539 passed/4 skipped, ruff/encoding ผ่าน
 
 ### Fixed — #56 Test Connection แสดงสาเหตุจริงเมื่อเชื่อมต่อล้มเหลว (2026-12-18)
-- `diagnose()` เดิมรายงาน "เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน" ทุกครั้งที่ encountering `httpx.ConnectError` — แต่ httpx รายงาน TLS certificate verify failure (เช่น ช่อง CA bundle ว่าง/ผิด → ตรวจ CA เอกชน "Open WebUI Local CA" ไม่ผ่าน) เป็น ConnectError ด้วย → ข้อความ misleading เหมือน server ตายทั้งที่เป็นแค่ปัญหาใบรับรอง
+- `diagnose()` เดิมรายงาน "เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน" ทุกครั้งที่พบ `httpx.ConnectError` — แต่ httpx รายงาน TLS certificate verify failure (เช่น ช่อง CA bundle ว่าง/ผิด → ตรวจ CA เอกชน "Open WebUI Local CA" ไม่ผ่าน) เป็น ConnectError ด้วย → ข้อความ misleading เหมือน server ตายทั้งที่เป็นแค่ปัญหาใบรับรอง
 - แยกสาเหตุ: cert/TLS → ชี้ช่อง 'CA bundle' + แสดง detail จริง (`[SSL: CERTIFICATE_VERIFY_FAILED]` ฯลฯ); network ล้มจริง → คง hint base_url/server + แสดง detail จริง (เช่น WinError 10061); branch `httpx.HTTPError` ทั่วไปเพิ่ม detail
 - Regression 2 เคส (`tests/unit/test_provider_openwebui.py`); full suite 535 passed/4 skipped, ruff/encoding ผ่าน
 

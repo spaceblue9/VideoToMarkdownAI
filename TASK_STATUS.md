@@ -1,5 +1,14 @@
 # TASK_STATUS — Video to Markdown AI
 
+## บั๊ก #58 — ERR19 "self-signed certificate in certificate chain": แอปสืบทอด system proxy แบบเงียบ ๆ — ส่งมอบ 2026-12-18
+
+- [x] ต้นเหตุจริง (พิสูจน์จาก log #57 + probe): ฟอร์มถูกทุกช่อง (url https, CA ถูกต้อง, proxy ว่าง) แต่ traceback แสดง `httpcore\_async\http_proxy.py` = แอปส่ง traffic ผ่าน proxy; กลไก: `urllib.getproxies()` = env ก่อน → ถ้าไม่มี env จึงอ่าน WinINET registry (ProxyEnable=1 → `muproxy-basic.mahidol:8080`) → httpx `trust_env=True` (default) สืบทอด → MITM proxy ส่ง self-signed cert ของตัวเอง → ERR19; browser ใช้ได้เพราะ ProxyOverride ยกเว้น `https://172.29.84.14` แต่ httpx ไม่อ่านลิสต์นั้น; probe ฝั่ง dev ผ่านหมดเพราะ shell มี env `NO_PROXY` (บล็อกการอ่าน registry) → ดูเหมือน "ผมผ่านแต่คุณไม่ผ่าน"
+- [x] แก้ `app/providers/base.py`: `http_client()` ตั้ง `trust_env=False` (นโยบาย: ช่อง Proxy ว่าง = direct เสมอ, กรอก = ใช้ตัวนั้นเท่านั้น) + เพิ่ม `detect_system_proxy()` (อ่าน WinINET registry — ใช้เพื่อ hint เท่านั้น ไม่ใช้เชื่อมต่อ)
+- [x] แก้ `app/providers/openwebui.py` `diagnose()`: ข้อความ ConnectError (ทั้ง branch cert และ network) ต่อ hint เมื่อพบ system proxy เปิดอยู่
+- [x] UI: hint ช่อง Proxy ระบุเพิ่ม "เว้นว่าง = แอปเชื่อมต่อตรง ไม่สืบทอด proxy ของระบบ"
+- [x] เทสต์ +11 (`tests/unit/test_provider_base.py` ไฟล์ใหม่ 8 เทสต์: trust_env/kwarg + detect_system_proxy ด้วย winreg ปลอม; openwebui +3: hint cert/network + ไม่มี hint ส่วนเกินเมื่อไม่มี proxy); suite **550 passed + 4 skipped**, ruff clean, guard 0
+- [ ] build + install + ผู้ใช้กด Test Connection → ต้องผ่าน ("เชื่อมต่อสำเร็จ")
+
 ## บั๊ก #57 — Test Connection ล้มแล้วไม่ทิ้งร่องรอยใน log เลย — ส่งมอบ 2026-12-18
 
 - [x] ต้นเหตุที่วินิจฉัยได้: การ connect ล้มที่ชั้น TLS/TCP ไม่ถูกบันทึกใน app.log เลย (httpx บันทึกเฉพาะคำขอที่ได้ HTTP response; log แสดงเฉพาะ 504 เวลา 08:37) → เคส ERR19 ของผู้ใช้ (2026-12-18) reproduce/วินิจฉัยจาก log ไม่ได้ แม้ probe ตรง ๆ ผ่านหมด (server ปกติ, config ถูกต้อง, ไม่มี proxy ทุกชั้น)

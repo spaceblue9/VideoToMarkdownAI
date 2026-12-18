@@ -197,6 +197,62 @@ def test_diagnose_logs_empty_ca_marker(caplog):
         assert "ca_bundle=(empty)" in caplog.text
 
 
+def test_diagnose_cert_error_hints_system_proxy(monkeypatch):
+    """บั๊ก #58: เครื่องมี system proxy → ข้อความ cert error ต้อง hint ช่อง Proxy."""
+    monkeypatch.setattr("app.providers.openwebui.detect_system_proxy",
+                        lambda: "http://corp.proxy:8080")
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(
+            side_effect=httpx.ConnectError(
+                "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
+                "self-signed certificate in certificate chain"
+            )
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+    assert ok is False
+    assert "CA bundle" in detail          # hint เดิมจาก #56 ต้องอยู่
+    assert "corp.proxy:8080" in detail    # hint ใหม่จาก #58
+    assert "Proxy URL" in detail
+
+
+def test_diagnose_network_error_hints_system_proxy(monkeypatch):
+    """บั๊ก #58: network error (เช่น proxy ตาย) ก็มี hint เดียวกันเมื่อมี system proxy."""
+    monkeypatch.setattr("app.providers.openwebui.detect_system_proxy",
+                        lambda: "http://corp.proxy:8080")
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(
+            side_effect=httpx.ConnectError("[WinError 10051] network unreachable")
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+    assert ok is False
+    assert "base_url" in detail
+    assert "corp.proxy:8080" in detail
+
+
+def test_diagnose_no_system_proxy_no_extra_hint(monkeypatch):
+    """บั๊ก #58: เครื่องไม่มี system proxy → ข้อความต้องเหมือนเดิม (ไม่มี hint เกิน)."""
+    monkeypatch.setattr("app.providers.openwebui.detect_system_proxy", lambda: "")
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(
+            side_effect=httpx.ConnectError(
+                "[SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer certificate"
+            )
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+    assert ok is False
+    assert "Proxy URL" not in detail
+    assert "CA bundle" in detail
+
+
 def test_diagnose_log_never_leaks_api_key(caplog, monkeypatch):
     """บั๊ก #57 + security AC: log ต้องไม่มี API keyเด็ดขาด."""
     import logging
