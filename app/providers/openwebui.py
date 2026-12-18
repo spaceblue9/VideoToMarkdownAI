@@ -58,10 +58,21 @@ class OpenWebUIProvider:
         except httpx.TimeoutException as e:
             return False, (f"หมดเวลาเชื่อมต่อ server ({type(e).__name__}) — "
                            f"ตรวจ network/proxy หรือเพิ่ม timeout")
-        except httpx.ConnectError:
-            return False, "เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน"
+        except httpx.ConnectError as e:
+            # บั๊ก #56: httpx รายงาน TLS verify failure เป็น ConnectError ด้วย
+            # (เช่น ช่อง CA bundle ว่าง/ผิด → certifi ตรวจไม่ผ่าน CA เอกชนอย่าง
+            # "Open WebUI Local CA") ข้อความเดิมบอก "เชื่อมต่อไม่ได้/server ไม่ทำงาน"
+            # ทั้งสองกรณี → misleading (เคสจริง 2026-12-18: server ทำงานปกติแต่
+            # ข้อความบอกว่าไม่ทำงาน) — แยกสาเหตุจริง: TLS/cert vs network
+            msg = str(e)
+            if "ssl" in msg.lower() or "certificate" in msg.lower():
+                return False, (f"TLS/ใบรับรองไม่ผ่าน ({msg[:160]}) — "
+                               f"ตรวจว่าช่อง 'CA bundle' ชี้ไฟล์ .pem ของ server ถูกต้อง "
+                               f"(ใบรับรองลงนามเอง); ตัว server อาจยังทำงานปกติ")
+            return False, (f"เชื่อมต่อ server ไม่ได้ ({msg[:160]}) — "
+                           f"ตรวจ base_url หรือว่า server ยังไม่ทำงาน")
         except httpx.HTTPError as e:
-            return False, (f"เชื่อมต่อ/TLS ล้มเหลว ({type(e).__name__}) — "
+            return False, (f"เชื่อมต่อ/TLS ล้มเหลว ({type(e).__name__}: {str(e)[:160]}) — "
                            f"ตรวจ CA bundle/cert ของ server หรือ service ตัวเอง")
         if r.status_code in (401, 403):
             return False, (f"server ตอบ HTTP {r.status_code} — API key ไม่ถูกต้องหรือยังไม่ได้ตั้ง "

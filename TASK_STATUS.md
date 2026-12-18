@@ -1,5 +1,13 @@
 # TASK_STATUS — Video to Markdown AI
 
+## บั๊ก #56 — Test Connection ปกปิดสาเหตุจริง ("เชื่อมต่อไม่ได้" ทั้งที่แค่ปัญหา cert) — ส่งมอบ 2026-12-18
+
+- [x] วินิจฉัยด้วยหลักฐานจริง (2026-12-18): server https://172.29.84.14 ทำงานปกติ (TLS 1.3, cert valid ถึง 2027-08-18, ต่อด้วย CA bundle → HTTP 401 = reachable, `diagnose()` ด้วย config ปัจจุบัน → "เชื่อมต่อสำเร็จ"); ต้นเหตุ = branch `httpx.ConnectError` ของ `diagnose()` ครอบคลุมทั้ง TLS verify failure (httpx รายงาน `[SSL: CERTIFICATE_VERIFY_FAILED]` เป็น ConnectError เช่นกัน — เช่นกรณีช่อง CA bundle ในฟอร์มว่าง/ผิด) และ server ตายจริง → ข้อความเดิมบอก "server ยังไม่ทำงาน" ทั้งสองกรณี
+- [x] แก้ `app/providers/openwebui.py`: แยกสาเหตุใน branch ConnectError — SSL/cert → ชี้ช่อง 'CA bundle' + detail จริง; network → hint base_url/server + detail จริง (WinError ฯลฯ); branch `httpx.HTTPError` ทั่วไปเพิ่ม `str(e)`
+- [x] เทสต์ +2 (`test_diagnose_connect_error_ssl_points_to_ca_not_server` + `test_diagnose_connect_error_network_includes_real_detail`) + เคสเดิม `"base_url" in detail` ยังผ่าน; suite **535 passed + 4 skipped**, ruff clean, guard 0
+- [x] Build + install + ส่งมอบ 2026-12-18 08:34 +07:00: build56 selftest rc=0/invalid URI rc=2; สำรองโมเดล STT (medium+small ครบ 8 ไฟล์) ไว้ที่ Temp\opencode\models56 ก่อน install (install.ps1 ลบ install dir), copy กลับครบ byte-for-byte; installed selftest OK + protocol owner=VideoToMarkdownAI; เปิดแอป PID 44872 Responding=True
+- [ ] ผู้ใช้กด Test Connection ใน build ใหม่ยืนยันข้อความจริง (ถ้า fail อีกครั้ง detail ใหม่จะบอกสาเหตุชัด)
+
 ## #54/#55 และ Import sources — ส่งมอบ 2026-12-17 21:17 +07:00
 - [x] #54: ปุ่มกู้เมนูอยู่ header และเนื้อหาเลื่อนใน viewport; native Qt Windows ทดสอบ client rect/available screen หลัง toggle โดยไม่ maximize ซ้ำผ่าน 2 เคส
 - [x] Import แยกแท็บไฟล์ในเครื่อง/ลิงก์ YouTube ไม่ต้องเลือกไฟล์ซ้ำ เก็บ pending แยกวิธีและล็อก source ระหว่างดาวน์โหลด

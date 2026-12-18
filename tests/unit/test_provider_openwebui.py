@@ -107,6 +107,43 @@ def test_diagnose_reports_connect_error():
         assert "base_url" in detail
 
 
+def test_diagnose_connect_error_ssl_points_to_ca_not_server():
+    """บั๊ก #56: httpx ส่ง TLS verify failure มาเป็น ConnectError ด้วย —
+    ข้อความต้องชี้ไปที่ CA bundle/ใบรับรอง ไม่ใช่ 'server ยังไม่ทำงาน'."""
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(
+            side_effect=httpx.ConnectError(
+                "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
+                "unable to get local issuer certificate (_ssl.c:1028)"
+            )
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+        assert ok is False
+        assert "CA bundle" in detail
+        assert "CERTIFICATE_VERIFY_FAILED" in detail
+
+
+def test_diagnose_connect_error_network_includes_real_detail():
+    """บั๊ก #56: network ล้มจริงต้องแสดงสาเหตุ (เช่น WinError) + คง hint base_url."""
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(
+            side_effect=httpx.ConnectError(
+                "[WinError 10061] No connection could be made because the "
+                "target machine actively refused it"
+            )
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        ok, detail = asyncio.run(p.diagnose())
+        assert ok is False
+        assert "10061" in detail
+        assert "base_url" in detail
+
+
 def test_list_models():
     with respx.mock:
         respx.get("https://owui.test/api/models").respond(

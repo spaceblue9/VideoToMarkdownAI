@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed — #56 Test Connection แสดงสาเหตุจริงเมื่อเชื่อมต่อล้มเหลว (2026-12-18)
+- `diagnose()` เดิมรายงาน "เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน" ทุกครั้งที่ encountering `httpx.ConnectError` — แต่ httpx รายงาน TLS certificate verify failure (เช่น ช่อง CA bundle ว่าง/ผิด → ตรวจ CA เอกชน "Open WebUI Local CA" ไม่ผ่าน) เป็น ConnectError ด้วย → ข้อความ misleading เหมือน server ตายทั้งที่เป็นแค่ปัญหาใบรับรอง
+- แยกสาเหตุ: cert/TLS → ชี้ช่อง 'CA bundle' + แสดง detail จริง (`[SSL: CERTIFICATE_VERIFY_FAILED]` ฯลฯ); network ล้มจริง → คง hint base_url/server + แสดง detail จริง (เช่น WinError 10061); branch `httpx.HTTPError` ทั่วไปเพิ่ม detail
+- Regression 2 เคส (`tests/unit/test_provider_openwebui.py`); full suite 535 passed/4 skipped, ruff/encoding ผ่าน
+
 ### Fixed — #55 Preview ว่างหลังคลิกลิงก์วิดีโอ (2026-12-17)
 - ปิด QTextBrowser.openLinks เพื่อไม่ให้ Qt นำทางไป videomd:// หลังจาก anchorClicked เปิด player ผ่าน handler แล้ว (เดิมเกิด No document และล้าง Preview)
 - คงเนื้อหา Preview, ตำแหน่งอ่าน และ Markdown draft ไว้เมื่อเปิดลิงก์ ทั้งกรณี player สำเร็จและล้มเหลว โดยยังใช้ handler ตรวจ URI เดิม

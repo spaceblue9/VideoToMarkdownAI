@@ -1,5 +1,16 @@
 # TEST_REPORT — ผลการทดสอบจริง
 
+## #56 Test Connection — แสดงสาเหตุจริงของ ConnectError (2026-12-18 08:40 +07:00)
+
+- Symptom: ผู้ใช้กด Test Connection (Open WebUI) → "ไม่สำเร็จ — เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน" ทั้งที่ server ทำงานปกติ
+- วินิจฉัย (หลักฐานรันจริง 2026-12-18):
+  - server `https://172.29.84.14:443` → TLS 1.3 OK, cert valid ถึง 2027-08-18 (issuer "Open WebUI Local CA", SAN มี IP เดียวกัน); ต่อด้วย CA bundle ใน config → HTTP 401 (ไม่มี key = reachable ปกติ); `diagnose()` ด้วย config ปัจจุบัน → "เชื่อมต่อสำเร็จ"
+  - พิสูจน์กลไก: `httpx.AsyncClient(verify=certifi)` (จำลองช่อง CA_fields ว่าง) → `ConnectError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate` — httpx รายงาน TLS verify failure เป็น ConnectError ดังนั้นข้อความเดิมแยก "ปัญหา cert" ออกจาก "server ตาย" ไม่ได้เลย
+- แก้: `diagnose()` แยก branch `httpx.ConnectError` — ข้อความมี "ssl"/"certificate" → ชี้ช่อง 'CA bundle' + แสดง detail จริง; ไม่ใช่ → hint base_url/server เดิม + detail จริง; branch `httpx.HTTPError` ทั่วไปเพิ่ม `str(e)[:160]`
+- เทสต์: +2 เคสใหม่ (`tests/unit/test_provider_openwebui.py`) + เคสเดิม `test_diagnose_reports_connect_error` ยังผ่าน; suite **535 passed + 4 skipped in 40.45s**, ruff All checks passed, encoding guard suspect 0
+- หมายเหตุ: config ผู้ใช้ถูกต้องมาตลอด (ca_bundle_path ชี้ `certs/openwebui_local_ca.pem` ทั้ง top-level และ profile) — ความล้มเหลวครั้งนั้นเกิดจากสภาพขณะกด (server ชั่วคราว/ฟอร์มตอนนั้น) ซึ่งข้อความเดิมยืนยันสาเหตุไม่ได้แล้ว build ใหม่จะบอกสาเหตุจริงทุกครั้ง
+- ส่งมอบ 08:34 +07:00: dist build selftest rc=0 + invalid URI rc=2; สำรองโมเดล STT 8 ไฟล์ (medium 1.53GB + small 0.48GB) ไป `Temp\opencode\models56` ก่อน install.ps1 ลบ install dir, copy กลับครบ; installed selftest OK, protocol owner/command ถูกต้อง; เปิดแอปใหม่ PID 44872 Responding=True
+
 ## #55 Preview link navigation (2026-12-17 21:14 +07:00)
 - Baseline: คลิก anchor ด้วย QTest.mouseClick จริง หลัง mock handler คืน 0 แล้ว QTextBrowser มี toPlainText="" และรายงาน No document for videomd://... จึงจับอาการได้ก่อนแก้
 - แก้ setOpenLinks(False) ปิด default navigation ของ QTextBrowser ให้ anchorClicked handler เป็นผู้เปิดวิดีโอเส้นทางเดียว
