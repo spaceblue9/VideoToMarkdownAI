@@ -6,7 +6,8 @@
 - [x] แก้: อัปเดต yt-dlp ใน .venv → **2026.12.12** (pypi เข้าตรงไม่ได้ — Connection reset; ติดตั้งผ่าน proxy `muproxy-basic.mahidol:8080`); pyproject ยกขอบล่าง `yt-dlp>=2026.12.12`; เทสต์ regression `test_installed_ytdlp_meets_minimum` ตรวจว่าเวอร์ชันที่ติดตั้งจริง ≥ ขอบล่าง (exe bundle จาก .venv → ถ้า venv เวอร์ชันเก่า exe ที่ ship พังเงียบ ๆ → เทสต์นี้ทำให้เป็นแดงก่อน build)
 - [x] หลักฐานจริง (โค้ดแอป + เน็ต): `download_youtube()` (app/media/youtube.py) + ffmpeg ที่ bundle → คลิปผู้ใช้ `สรุป คิดเร็วพูดฉลาด ... [Vx0TvDptVWc].webm` **44.94 MB ใน 2.5 วิ**; ยืนยันเพิ่มจาก CLI: yt-dlp ใหม่ดาวน์โหลดสำเร็จทั้ง direct และผ่าน proxy (42.86 MiB), yt-dlp เก่า + `player_client=tv` = "The page needs to be reloaded"
 - [x] เทสต์ +1 → suite **551 passed + 4 skipped**, ruff clean, guard 0
-- [ ] build + install + ผู้ใช้กดลิงก์ YouTube ซ้ำ → ดาวน์โหลดสำเร็จ
+- [x] build + install (selftest rc=0, open-url smoke rc=2, INSTALL OK, โมเดล STT restore 8 ไฟล์/1.92GB, แอปเปิดใหม่ PID 42156) + commit `8fede69` push main แล้ว
+- [ ] ผู้ใช้กดลิงก์ YouTube ซ้ำ → ดาวน์โหลดสำเร็จ (รอผู้ใช้ยืนยัน)
 
 ## บั๊ก #58 — ERR19 "self-signed certificate in certificate chain": แอปสืบทอด system proxy แบบเงียบ ๆ — ส่งมอบ 2026-12-18
 
