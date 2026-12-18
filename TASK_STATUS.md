@@ -7,14 +7,14 @@
 - [x] แก้ `app/providers/openwebui.py` `diagnose()`: ข้อความ ConnectError (ทั้ง branch cert และ network) ต่อ hint เมื่อพบ system proxy เปิดอยู่
 - [x] UI: hint ช่อง Proxy ระบุเพิ่ม "เว้นว่าง = แอปเชื่อมต่อตรง ไม่สืบทอด proxy ของระบบ"
 - [x] เทสต์ +11 (`tests/unit/test_provider_base.py` ไฟล์ใหม่ 8 เทสต์: trust_env/kwarg + detect_system_proxy ด้วย winreg ปลอม; openwebui +3: hint cert/network + ไม่มี hint ส่วนเกินเมื่อไม่มี proxy); suite **550 passed + 4 skipped**, ruff clean, guard 0
-- [ ] build + install + ผู้ใช้กด Test Connection → ต้องผ่าน ("เชื่อมต่อสำเร็จ")
+- [x] build + install + ผู้ใช้กด Test Connection → **ผ่าน 2026-12-18 09:32:13** — log: `diagnose: ok url=https://172.29.84.14/api/models` (ใช้เวลา 0.2 วิ = direct connection; build เดิม 09:30:02 ยังล้ม ERR19 ผ่าน proxy ~10 วิ) — ผู้ใช้ยืนยัน "เชื่อมต่อสำเร็จ"
 
 ## บั๊ก #57 — Test Connection ล้มแล้วไม่ทิ้งร่องรอยใน log เลย — ส่งมอบ 2026-12-18
 
 - [x] ต้นเหตุที่วินิจฉัยได้: การ connect ล้มที่ชั้น TLS/TCP ไม่ถูกบันทึกใน app.log เลย (httpx บันทึกเฉพาะคำขอที่ได้ HTTP response; log แสดงเฉพาะ 504 เวลา 08:37) → เคส ERR19 ของผู้ใช้ (2026-12-18) reproduce/วินิจฉัยจาก log ไม่ได้ แม้ probe ตรง ๆ ผ่านหมด (server ปกติ, config ถูกต้อง, ไม่มี proxy ทุกชั้น)
 - [x] แก้ `app/providers/openwebui.py` `diagnose()`: log INFO ตอนเริ่ม (url + ca_bundle + proxy ที่ใช้จริงจากฟอร์มตอนกด) + WARNING ทุก branch ล้มเหลว (timeout/connect_error/http_error/status/html_catchall) พร้อม exception เต็ม (exc_info) + log INFO ตอนสำเร็จ
 - [x] เทสต์ +4 (`test_diagnose_logs_url_and_error_on_connect_error`, `..._ca_and_proxy_form_values`, `..._empty_ca_marker`, `test_diagnose_log_never_leaks_api_key` — ยืนยัน security AC: ไม่มี key ใน log); suite **539 passed + 4 skipped**, ruff clean, guard 0
-- [ ] build + install + ผู้ใช้กด Test Connection 1 ครั้ง → อ่าน app.log หาสาเหตุจริงของ ERR19 ที่เหลืออยู่
+- [x] build + install + ผู้ใช้กด Test Connection 1 ครั้ง → อ่าน app.log หาสาเหตุจริงของ ERR19 ที่เหลืออยู่ — **ทำแล้ว 09:15:51**: log โชว์ฟอร์มถูกทุกช่องแต่ traceback ชี้ `httpcore\_async\http_proxy.py` → นำไปสู่ต้นเหตุจริง = บั๊ก #58 (แอปสืบทอด system proxy)
 
 ## บั๊ก #56 — Test Connection ปกปิดสาเหตุจริง ("เชื่อมต่อไม่ได้" ทั้งที่แค่ปัญหา cert) — ส่งมอบ 2026-12-18
 
@@ -22,7 +22,7 @@
 - [x] แก้ `app/providers/openwebui.py`: แยกสาเหตุใน branch ConnectError — SSL/cert → ชี้ช่อง 'CA bundle' + detail จริง; network → hint base_url/server + detail จริง (WinError ฯลฯ); branch `httpx.HTTPError` ทั่วไปเพิ่ม `str(e)`
 - [x] เทสต์ +2 (`test_diagnose_connect_error_ssl_points_to_ca_not_server` + `test_diagnose_connect_error_network_includes_real_detail`) + เคสเดิม `"base_url" in detail` ยังผ่าน; suite **535 passed + 4 skipped**, ruff clean, guard 0
 - [x] Build + install + ส่งมอบ 2026-12-18 08:34 +07:00: build56 selftest rc=0/invalid URI rc=2; สำรองโมเดล STT (medium+small ครบ 8 ไฟล์) ไว้ที่ Temp\opencode\models56 ก่อน install (install.ps1 ลบ install dir), copy กลับครบ byte-for-byte; installed selftest OK + protocol owner=VideoToMarkdownAI; เปิดแอป PID 44872 Responding=True
-- [ ] ผู้ใช้กด Test Connection ใน build ใหม่ยืนยันข้อความจริง (ถ้า fail อีกครั้ง detail ใหม่จะบอกสาเหตุชัด)
+- [x] ผู้ใช้กด Test Connection ใน build ใหม่ยืนยันข้อความจริง — **ยืนยันแล้ว 2026-12-18 09:32**: "เชื่อมต่อสำเร็จ" (ข้อความใหม่จาก #56 + การแก้ต้นเหตุจาก #58 ทำงานครบ)
 
 ## #54/#55 และ Import sources — ส่งมอบ 2026-12-17 21:17 +07:00
 - [x] #54: ปุ่มกู้เมนูอยู่ header และเนื้อหาเลื่อนใน viewport; native Qt Windows ทดสอบ client rect/available screen หลัง toggle โดยไม่ maximize ซ้ำผ่าน 2 เคส
