@@ -1,5 +1,12 @@
 # TEST_REPORT — ผลการทดสอบจริง
 
+## #57 Test Connection — logging ทุกชั้นความล้มเหลว (2026-12-18 09:05 +07:00)
+
+- Background: ผู้ใช้รายงาน ERR19 "self-signed certificate in certificate chain" จาก Test Connection ทั้งที่ probe ทุกทางผ่าน (server TLS 1.3 OK + CA ถูกต้อง → 401/200, certifi → ERR20 คงที่ ×6, ไม่มี proxy env/winhttp/user-machine, config ถูกต้องทุกช่อง, `AppConfig.load()+diagnose()` → "เชื่อมต่อสำเร็จ") และ app.log ไม่มีอะไรเลยนอกจาก 504 เวลา 08:37 → การล้มเหลวที่ชั้น TLS/TCP ไม่ทิ้งร่องรอย (httpx log เฉพาะคำขอที่ได้ response)
+- แก้: `diagnose()` เพิ่ม logger `app.providers.openwebui` — INFO ตอนเริ่ม (url + ca_bundle + proxy จริงจากฟอร์ม), WARNING ทุก branch ล้มเหลว (timeout/connect_error/http_error/status≠200/html_catchall) พร้อม `exc_info=True`, INFO ตอนสำเร็จ
+- เทสต์ +4: log มี url+exception ตอน ConnectError / log มีค่า ca+proxy จริง / ca ว่างต้องเห็น `(empty)` / **API key ไม่หลุดเข้า log** (security AC); suite **539 passed + 4 skipped in 40.27s**, ruff All checks passed, encoding guard 0
+- ค้าง: build/install แล้วผู้ใช้กด Test Connection 1 ครั้ง → อ่าน app.log บรรทัด `diagnose:` เพื่อหาสาเหตุจริงของ ERR19
+
 ## #56 Test Connection — แสดงสาเหตุจริงของ ConnectError (2026-12-18 08:40 +07:00)
 
 - Symptom: ผู้ใช้กด Test Connection (Open WebUI) → "ไม่สำเร็จ — เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน" ทั้งที่ server ทำงานปกติ

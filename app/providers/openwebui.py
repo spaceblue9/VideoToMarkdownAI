@@ -6,6 +6,8 @@ API key มาจาก credential vault เท่านั้น — ไม่�
 """
 from __future__ import annotations
 
+import logging
+
 import httpx
 
 from ..core.config import ProviderConfig
@@ -18,6 +20,8 @@ from ..core.errors import (
 )
 from ..storage import secrets
 from .base import http_client, translate_http_error, with_retry
+
+logger = logging.getLogger(__name__)
 
 
 class OpenWebUIProvider:
@@ -52,13 +56,23 @@ class OpenWebUIProvider:
         วิธีนี้แยกกรณีนั้นออก + บอกสาเหตุอื่น (TLS/401/timeout/5xx) แบบเจาะจง
         """
         url = self._url("/api/models")
+        # บั๊ก #57: การล้มเหลวของ Test Connection ไม่ทิ้งร่องรอยใน app.log เลย
+        # (httpx บันทึกเฉพาะคำขอที่ได้ HTTP response; TLS/TCP fail = log ว่างเปล่า)
+        # → บันทึก url + ค่าที่ส่งผลต่อ TLS (ca_bundle/proxy จากฟอร์มตอนกด) +
+        # exception เต็ม เพื่อให้วินิจฉัยได้โดยไม่ต้อง reproduce (เคสจริง 2026-12-18:
+        # ผู้ใช้เห็น ERR19 แต่ probe ตรง ๆ ผ่าน → ต้องเห็นค่าจริงที่แอปใช้)
+        logger.info("diagnose: url=%s ca_bundle=%s proxy=%s", url,
+                    self.config.ca_bundle_path or "(empty)",
+                    self.config.proxy_url or "(empty)")
         try:
             async with self._client_factory() as client:
                 r = await client.get(url, headers=self._headers)
         except httpx.TimeoutException as e:
+            logger.warning("diagnose: timeout url=%s err=%r", url, e, exc_info=True)
             return False, (f"หมดเวลาเชื่อมต่อ server ({type(e).__name__}) — "
                            f"ตรวจ network/proxy หรือเพิ่ม timeout")
         except httpx.ConnectError as e:
+            logger.warning("diagnose: connect_error url=%s err=%r", url, e, exc_info=True)
             # บั๊ก #56: httpx รายงาน TLS verify failure เป็น ConnectError ด้วย
             # (เช่น ช่อง CA bundle ว่าง/ผิด → certifi ตรวจไม่ผ่าน CA เอกชนอย่าง
             # "Open WebUI Local CA") ข้อความเดิมบอก "เชื่อมต่อไม่ได้/server ไม่ทำงาน"
@@ -72,8 +86,11 @@ class OpenWebUIProvider:
             return False, (f"เชื่อมต่อ server ไม่ได้ ({msg[:160]}) — "
                            f"ตรวจ base_url หรือว่า server ยังไม่ทำงาน")
         except httpx.HTTPError as e:
+            logger.warning("diagnose: http_error url=%s err=%r", url, e, exc_info=True)
             return False, (f"เชื่อมต่อ/TLS ล้มเหลว ({type(e).__name__}: {str(e)[:160]}) — "
                            f"ตรวจ CA bundle/cert ของ server หรือ service ตัวเอง")
+        if r.status_code != 200:
+            logger.warning("diagnose: status url=%s status=%s", url, r.status_code)
         if r.status_code in (401, 403):
             return False, (f"server ตอบ HTTP {r.status_code} — API key ไม่ถูกต้องหรือยังไม่ได้ตั้ง "
                            f"(ใส่ API key แล้วกด \"บันทึกการตั้งค่า\")")
@@ -86,8 +103,10 @@ class OpenWebUIProvider:
         # 200 แต่ต้องเป็น API JSON จริง — ไม่ใช่หน้า HTML ของ SPA (api_prefix ผิด)
         content_type = r.headers.get("content-type", "").lower()
         if "html" in content_type or r.text.lstrip()[:1] == "<":
+            logger.warning("diagnose: html_catchall url=%s content_type=%s", url, content_type)
             return False, (f"{url} ตอบหน้า HTML ไม่ใช่ API JSON — ส่วนใหญ่เกิดจากช่อง "
                            f"'API prefix' ต้องเว้นว่าง (กรอกเฉพาะเมื่อ server อยู่ใต้ subpath)")
+        logger.info("diagnose: ok url=%s", url)
         return True, "เชื่อมต่อสำเร็จ — provider ตอบ API ได้ปกติ"
 
     async def health_check(self) -> bool:

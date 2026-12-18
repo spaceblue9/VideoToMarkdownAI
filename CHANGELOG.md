@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed — #57 Test Connection ไม่ทิ้งร่องรอยใน log เมื่อล้มเหลว (2026-12-18)
+- `diagnose()` เดิมไม่บันทึกอะไรเลยเมื่อ connect ล้มที่ชั้น TLS/TCP (httpx log เฉพาะคำขอที่ได้ HTTP response) → ผู้ใช้เห็น error แต่วินิจฉัยจาก log ไม่ได้; เพิ่ม log INFO ตอนเริ่ม (url + ca_bundle + proxy ที่ใช้จริงจากฟอร์ม) + WARNING ทุก branch ล้มเหลวพร้อม exception เต็ม + INFO ตอนสำเร็จ
+- เทสต์ยืนยัน API key ไม่หลุดเข้า log (security AC); suite 539 passed/4 skipped, ruff/encoding ผ่าน
+
 ### Fixed — #56 Test Connection แสดงสาเหตุจริงเมื่อเชื่อมต่อล้มเหลว (2026-12-18)
 - `diagnose()` เดิมรายงาน "เชื่อมต่อ server ไม่ได้ — ตรวจ base_url หรือว่า server ยังไม่ทำงาน" ทุกครั้งที่ encountering `httpx.ConnectError` — แต่ httpx รายงาน TLS certificate verify failure (เช่น ช่อง CA bundle ว่าง/ผิด → ตรวจ CA เอกชน "Open WebUI Local CA" ไม่ผ่าน) เป็น ConnectError ด้วย → ข้อความ misleading เหมือน server ตายทั้งที่เป็นแค่ปัญหาใบรับรอง
 - แยกสาเหตุ: cert/TLS → ชี้ช่อง 'CA bundle' + แสดง detail จริง (`[SSL: CERTIFICATE_VERIFY_FAILED]` ฯลฯ); network ล้มจริง → คง hint base_url/server + แสดง detail จริง (เช่น WinError 10061); branch `httpx.HTTPError` ทั่วไปเพิ่ม detail

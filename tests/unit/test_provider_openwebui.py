@@ -144,6 +144,74 @@ def test_diagnose_connect_error_network_includes_real_detail():
         assert "base_url" in detail
 
 
+def test_diagnose_logs_url_and_error_on_connect_error(caplog):
+    """บั๊ก #57: ความล้มเหลวต้องทิ้งร่องรอยใน log — url + exception จริง."""
+    import logging
+
+    with respx.mock:
+        respx.get("https://owui.test/api/models").mock(
+            side_effect=httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED]")
+        )
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with caplog.at_level(logging.WARNING, logger="app.providers.openwebui"):
+            ok, _detail = asyncio.run(p.diagnose())
+        assert ok is False
+        assert "https://owui.test/api/models" in caplog.text
+        assert "CERTIFICATE_VERIFY_FAILED" in caplog.text
+
+
+def test_diagnose_logs_ca_and_proxy_form_values(caplog):
+    """บั๊ก #57: log ต้องมีค่า ca_bundle/proxy ที่ใช้จริงตอนกด (วินิจฉัยจาก log ได้)."""
+    import logging
+
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(200, json={"data": []})
+        # factory เฉพาะทาง: หลีกเลี่ยงโหลดไฟล์ CA จริง/ต่อ proxy จริงในเทสต์
+        # (เป้าหมายของเทสต์คือ log ต้องสะท้อนค่าใน config — ไม่ใช่ transport)
+        p = OpenWebUIProvider(
+            make_cfg(ca_bundle_path="C:/certs/ca.pem", proxy_url="http://proxy.test:8080"),
+            client_factory=lambda: httpx.AsyncClient(timeout=5),
+        )
+        import asyncio
+
+        with caplog.at_level(logging.INFO, logger="app.providers.openwebui"):
+            ok, _detail = asyncio.run(p.diagnose())
+        assert ok is True
+        assert "C:/certs/ca.pem" in caplog.text
+        assert "http://proxy.test:8080" in caplog.text
+
+
+def test_diagnose_logs_empty_ca_marker(caplog):
+    """บั๊ก #57: ช่อง CA ว่างต้องเห็นชัดใน log เป็น (empty) แยกจากมีค่า."""
+    import logging
+
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(200, json={"data": []})
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with caplog.at_level(logging.INFO, logger="app.providers.openwebui"):
+            asyncio.run(p.diagnose())
+        assert "ca_bundle=(empty)" in caplog.text
+
+
+def test_diagnose_log_never_leaks_api_key(caplog, monkeypatch):
+    """บั๊ก #57 + security AC: log ต้องไม่มี API keyเด็ดขาด."""
+    import logging
+
+    monkeypatch.setattr("app.storage.secrets.get_api_key", lambda pid: "SECRET-KEY-123")
+    with respx.mock:
+        respx.get("https://owui.test/api/models").respond(200, json={"data": []})
+        p = OpenWebUIProvider(make_cfg())
+        import asyncio
+
+        with caplog.at_level(logging.DEBUG, logger="app.providers.openwebui"):
+            asyncio.run(p.diagnose())
+        assert "SECRET-KEY-123" not in caplog.text
+
+
 def test_list_models():
     with respx.mock:
         respx.get("https://owui.test/api/models").respond(

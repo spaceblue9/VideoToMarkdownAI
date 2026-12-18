@@ -1,5 +1,12 @@
 # TASK_STATUS — Video to Markdown AI
 
+## บั๊ก #57 — Test Connection ล้มแล้วไม่ทิ้งร่องรอยใน log เลย — ส่งมอบ 2026-12-18
+
+- [x] ต้นเหตุที่วินิจฉัยได้: การ connect ล้มที่ชั้น TLS/TCP ไม่ถูกบันทึกใน app.log เลย (httpx บันทึกเฉพาะคำขอที่ได้ HTTP response; log แสดงเฉพาะ 504 เวลา 08:37) → เคส ERR19 ของผู้ใช้ (2026-12-18) reproduce/วินิจฉัยจาก log ไม่ได้ แม้ probe ตรง ๆ ผ่านหมด (server ปกติ, config ถูกต้อง, ไม่มี proxy ทุกชั้น)
+- [x] แก้ `app/providers/openwebui.py` `diagnose()`: log INFO ตอนเริ่ม (url + ca_bundle + proxy ที่ใช้จริงจากฟอร์มตอนกด) + WARNING ทุก branch ล้มเหลว (timeout/connect_error/http_error/status/html_catchall) พร้อม exception เต็ม (exc_info) + log INFO ตอนสำเร็จ
+- [x] เทสต์ +4 (`test_diagnose_logs_url_and_error_on_connect_error`, `..._ca_and_proxy_form_values`, `..._empty_ca_marker`, `test_diagnose_log_never_leaks_api_key` — ยืนยัน security AC: ไม่มี key ใน log); suite **539 passed + 4 skipped**, ruff clean, guard 0
+- [ ] build + install + ผู้ใช้กด Test Connection 1 ครั้ง → อ่าน app.log หาสาเหตุจริงของ ERR19 ที่เหลืออยู่
+
 ## บั๊ก #56 — Test Connection ปกปิดสาเหตุจริง ("เชื่อมต่อไม่ได้" ทั้งที่แค่ปัญหา cert) — ส่งมอบ 2026-12-18
 
 - [x] วินิจฉัยด้วยหลักฐานจริง (2026-12-18): server https://172.29.84.14 ทำงานปกติ (TLS 1.3, cert valid ถึง 2027-08-18, ต่อด้วย CA bundle → HTTP 401 = reachable, `diagnose()` ด้วย config ปัจจุบัน → "เชื่อมต่อสำเร็จ"); ต้นเหตุ = branch `httpx.ConnectError` ของ `diagnose()` ครอบคลุมทั้ง TLS verify failure (httpx รายงาน `[SSL: CERTIFICATE_VERIFY_FAILED]` เป็น ConnectError เช่นกัน — เช่นกรณีช่อง CA bundle ในฟอร์มว่าง/ผิด) และ server ตายจริง → ข้อความเดิมบอก "server ยังไม่ทำงาน" ทั้งสองกรณี
