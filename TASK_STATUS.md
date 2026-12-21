@@ -1,6 +1,6 @@
 # TASK_STATUS — Video to Markdown AI
 
-## ฟีเจอร์ #60 — ดาวน์โหลดลิงก์ TikTok ได้ (เช่นเดียวกับ YouTube) — ส่งมอบ 2026-12-21 08:58 +07:00
+## ฟีเจอร์ #60 — ดาวน์โหลดลิงก์ TikTok ได้ (เช่นเดียวกับ YouTube) — ส่งมอบ 2026-12-21 08:58 +07:00 — ปิด 2026-12-21 11:20 (ผู้ใช้ยืนยัน)
 
 - [x] Feasibility probe (หลักฐานจริง): direct TikTok = connection reset (เครือข่ายมหาวิทยาลัยบล็อก); ผ่าน proxy `muproxy-basic.mahidol:8080` = extraction 3/3 + ดาวน์โหลดจริงสำเร็จ; yt-dlp อ่าน registry proxy เองเมื่อไม่มี env (เงื่อนไขที่แอปเปิดจาก Explorer) → ไม่ต้องแก้โค้ด proxy ใด ๆ; `trust_env=False` (#58) เฉพาะ httpx provider client ไม่กระทบ yt-dlp; `.mp3`/`.m4a`/`.aac` อยู่ใน `formats.py` SUPPORTED_SUFFIXES อยู่แล้ว
 - [x] หลักฐานดาวน์โหลดจริงด้วย opts ชุดเดียวกับแอป (ไม่มี env proxy = จำลองเปิดจาก Explorer): คลิป `@scout2015/video/6718335390845095173` → `.mp3` 0.17 MB ใน 2. วิ, `is_supported_media` = True (หมายเหตุ: proxy `muproxy-basic` มีหน้าต่าง 407 เป็นระยะ — สิ่งแวดล้อม ไม่ใช่โค้ด; เพิ่ม error map 407 ภาษาไทยแล้ว)
@@ -8,7 +8,8 @@
 - [x] เทสต์: `tests/unit/test_feature50_youtube.py` อัปเดตตามชื่อใหม่ + allowlist lock set; ใหม่ `tests/unit/test_feature60_tiktok.py` 35 เคส (accept/reject รวม schemeless/lowercase/trick, error map 407+reset, mp3 support, download opts ผ่าน normalize, UI placeholder+worker+ล็อกปุ่ม+ปฏิเสธ host ปลอม, CLI rc=1); suite **586 passed + 4 skipped** (จาก 551), ruff clean, encoding guard 0, stray scan 0
 - [x] หลักฐานจริง (โค้ดแอปจริง `download_media()` + เน็ต, ไม่มี env proxy = จำลองเปิดจาก Explorer): คลิป TikTok → `.mp3` 0.17 MB, `probe_video` = has_audio=True 10.8 วิ codec mp3; host ปลอมถูกปฏิเสธก่อนแตะเน็ต
 - [x] build (rc=0, 1378.8 MB, selftest rc=0, open-url smoke rc=2) + install (selftest OK, owner=VideoToMarkdownAI) + restore โมเดล STT 8 ไฟล์/1923 MB + relaunch PID 14760 Responding=True
-- [ ] ผู้ใช้ทดลองวางลิงก์ TikTok จริงในแอปแล้วยืนยันผล
+- [x] ผู้ใช้ทดลองจริงในแอปและยืนยันผ่าน (2026-12-21 11:18 — "ทำงานได้ดีทดสอบผ่านหมด"): ดาวน์โหลด TikTok + คิวงานครบเส้น
+- [x] ประเด็นชื่อไฟล์ถูกตัดคำกลางประโยคในคอลัมน์ Queue (`%(title).100B` ≈ 33 ตัวอักษรไทย — เหมือนกันกับ YouTube ชื่อหายาว): เสนอ 4 ทางแก้ให้ผู้ใช้เลือก → **ผู้ใช้ตัดสินใจคงพฤติกรรมเดิม ไม่แก้ไข** ("ไม่เป็นไร ไม่แก้ไขคงเดิม ครับ แบบเดิมน่าจะดีกว่า") — ไม่มีการเปลี่ยนโค้ด/build
 
 ## บั๊ก #59 — กดดาวน์โหลด YouTube แล้วล้ม HTTP 403: yt-dlp ที่ bundle ใน exe เก่าเกินไป — ส่งมอบ 2026-12-18
 
