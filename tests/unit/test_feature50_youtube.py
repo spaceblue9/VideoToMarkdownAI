@@ -1,11 +1,11 @@
 """ฟีเจอร์ #50: ลิงก์ YouTube → ดาวน์โหลด (yt-dlp) → เข้า pipeline เดิม.
 
 กติกาที่ล็อกในเทสต์:
-- media/youtube.py: URL allowlist (youtube.com/youtu.be/music/m — host ปลอมถูกปฏิเสธ),
+- media/remote_media.py: URL allowlist (youtube.com/youtu.be/music/m — host ปลอมถูกปฏิเสธ),
   opts ที่ส่งให้ yt-dlp (format/noplaylist/ffmpeg_location/merge mp4),
   progress hook (fraction + cancel), error map ภาษาไทย, การresolveไฟล์ปลายทาง
 - media/formats.py: .webm (bestaudio ของ YouTube) อยู่ใน allowlist ตั้งแต่ #50
-- ImportPage: แถบลิงก์ YouTube + progress + ล็อกปุ่มระหว่างรัน + ไฟล์เข้า pending
+- ImportPage: แถบลิงก์ YouTube/TikTok + progress + ล็อกปุ่มระหว่างรัน + ไฟล์เข้า pending
 - CLI: --url (headless) — ลิงก์ไม่ถูกต้อง → rc=1
 หลักฐานจริง (รันกับเน็ต/คลิปสาธารณะ) อยู่ใน docs/TEST_REPORT.md §5o — suite นี้ไม่ต่อเน็ต
 """
@@ -16,16 +16,16 @@ import types
 
 import pytest
 
-from app.core.errors import VideoInvalid, YoutubeDownloadError
-from app.media.youtube import (
+from app.core.errors import MediaDownloadError, VideoInvalid
+from app.media.remote_media import (
     ALLOWED_HOSTS,
     AUDIO_FORMAT,
     VIDEO_FORMAT,
     _fmt_stage,
     _map_error,
     default_download_dir,
-    download_youtube,
-    validate_youtube_url,
+    download_media,
+    validate_media_url,
 )
 
 
@@ -42,7 +42,7 @@ from app.media.youtube import (
     ("  https://youtu.be/x  ", "https://youtu.be/x"),                   # whitespace
 ])
 def test_validate_accepts_youtube(url, expect_norm):
-    assert validate_youtube_url(url) == expect_norm
+    assert validate_media_url(url) == expect_norm
 
 
 @pytest.mark.parametrize("url", [
@@ -59,13 +59,14 @@ def test_validate_accepts_youtube(url, expect_norm):
 ])
 def test_validate_rejects_non_youtube(url):
     with pytest.raises(VideoInvalid):
-        validate_youtube_url(url)
+        validate_media_url(url)
 
 
 def test_allowlist_is_closed_set():
-    # กฎ security:เพิ่ม host ได้ต้องผ่าน code review — ล็อกชุด host ไว้
+    # กฎ security:เพิ่ม host ได้ต้องผ่าน code review — ล็อกชุด host ไว้ (#50 YouTube + #60 TikTok)
     expected = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
-                "youtu.be", "www.youtu.be"}
+                "youtu.be", "www.youtu.be",
+                "tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"}
     assert set(ALLOWED_HOSTS) == expected
 
 
@@ -118,7 +119,7 @@ def test_webm_supported(tmp_path):
     assert is_supported_media(tmp_path / "clip.webm")
 
 
-# --- download_youtube กับ fake yt_dlp (ไม่ต่อเน็ต) ---
+# --- download_media กับ fake yt_dlp (ไม่ต่อเน็ต) ---
 @pytest.fixture
 def fake_ytdlp(monkeypatch):
     mod = types.ModuleType("yt_dlp")
@@ -162,8 +163,8 @@ def fake_ytdlp(monkeypatch):
 def test_download_opts_audio_default(fake_ytdlp, tmp_path):
     fake_ytdlp["script"] = {}
     fake_ytdlp["prepared"] = str(tmp_path / "missing.webm")  # ไม่มีไฟล์ → raise
-    with pytest.raises(YoutubeDownloadError):
-        download_youtube("https://youtu.be/abc", tmp_path)
+    with pytest.raises(MediaDownloadError):
+        download_media("https://youtu.be/abc", tmp_path)
     opts = fake_ytdlp["opts"]
     assert opts["format"] == AUDIO_FORMAT
     assert opts["noplaylist"] is True
@@ -174,8 +175,8 @@ def test_download_opts_audio_default(fake_ytdlp, tmp_path):
 def test_download_opts_video_merge_mp4(fake_ytdlp, tmp_path):
     fake_ytdlp["script"] = {}
     fake_ytdlp["prepared"] = str(tmp_path / "missing.mp4")
-    with pytest.raises(YoutubeDownloadError):
-        download_youtube("https://youtu.be/abc", tmp_path, with_video=True)
+    with pytest.raises(MediaDownloadError):
+        download_media("https://youtu.be/abc", tmp_path, with_video=True)
     opts = fake_ytdlp["opts"]
     assert opts["format"] == VIDEO_FORMAT
     assert opts["merge_output_format"] == "mp4"
@@ -185,8 +186,8 @@ def test_download_ffmpeg_location_is_dir(fake_ytdlp, tmp_path, ffmpeg_paths):
     ff = ffmpeg_paths[0]
     fake_ytdlp["script"] = {}
     fake_ytdlp["prepared"] = str(tmp_path / "missing.webm")
-    with pytest.raises(YoutubeDownloadError):
-        download_youtube("https://youtu.be/abc", tmp_path, ffmpeg_path=ff)
+    with pytest.raises(MediaDownloadError):
+        download_media("https://youtu.be/abc", tmp_path, ffmpeg_path=ff)
     from pathlib import Path
     assert Path(fake_ytdlp["opts"]["ffmpeg_location"]) == Path(ff).parent
 
@@ -195,7 +196,7 @@ def test_download_resolves_requested_downloads(fake_ytdlp, tmp_path):
     f = tmp_path / "Me at the zoo [abc].webm"
     f.write_bytes(b"x")
     fake_ytdlp["script"] = {"requested_downloads": [{"filepath": str(f)}]}
-    out = download_youtube("https://youtu.be/abc", tmp_path)
+    out = download_media("https://youtu.be/abc", tmp_path)
     assert out == f
     assert fake_ytdlp["url"] == "https://youtu.be/abc"
 
@@ -205,7 +206,7 @@ def test_download_prepare_filename_fallback(fake_ytdlp, tmp_path):
     f.write_bytes(b"x")
     fake_ytdlp["script"] = {"title": "existing", "id": "abc"}  # ไม่มี requested_downloads
     fake_ytdlp["prepared"] = str(f)
-    out = download_youtube("https://youtu.be/abc", tmp_path)
+    out = download_media("https://youtu.be/abc", tmp_path)
     assert out == f
 
 
@@ -214,7 +215,7 @@ def test_download_progress_hook_fraction(fake_ytdlp, tmp_path):
     f.write_bytes(b"x")
     fake_ytdlp["script"] = {"requested_downloads": [{"filepath": str(f)}]}
     seen: list[tuple[str, float]] = []
-    download_youtube("https://youtu.be/abc", tmp_path,
+    download_media("https://youtu.be/abc", tmp_path,
                      progress_cb=lambda stage, frac: seen.append((stage, frac)))
     assert seen == []  # ยังไม่มีอะไร — hook ยังไม่ถูกเรียก
     hook = fake_ytdlp["opts"]["progress_hooks"][0]
@@ -234,33 +235,33 @@ def test_download_fire_hooks_via_ytdlp(fake_ytdlp, tmp_path):
     fake_ytdlp["hook_event"] = {"status": "downloading", "downloaded_bytes": 1,
                                 "total_bytes": 2}
     seen: list[float] = []
-    download_youtube("https://youtu.be/abc", tmp_path,
+    download_media("https://youtu.be/abc", tmp_path,
                      progress_cb=lambda s, fr: seen.append(fr))
     assert seen and seen[0] == pytest.approx(0.5)
 
 
 def test_download_cancel_via_hook(fake_ytdlp, tmp_path):
     fake_ytdlp["fire_hooks"] = True
-    with pytest.raises(YoutubeDownloadError, match="ยกเลิก"):
-        download_youtube("https://youtu.be/abc", tmp_path, cancel_cb=lambda: True)
+    with pytest.raises(MediaDownloadError, match="ยกเลิก"):
+        download_media("https://youtu.be/abc", tmp_path, cancel_cb=lambda: True)
 
 
 def test_download_private_video_thai(fake_ytdlp, tmp_path):
     import yt_dlp as fmod  # fake module ที่ patch เข้า sys.modules แล้ว
     fake_ytdlp["script"] = fmod.utils.DownloadError("This video is private")
-    with pytest.raises(YoutubeDownloadError, match="ส่วนตัว"):
-        download_youtube("https://youtu.be/abc", tmp_path)
+    with pytest.raises(MediaDownloadError, match="ส่วนตัว"):
+        download_media("https://youtu.be/abc", tmp_path)
 
 
 def test_download_generic_exception_mapped(fake_ytdlp, tmp_path):
     fake_ytdlp["script"] = OSError("disk gone")
-    with pytest.raises(YoutubeDownloadError, match="ไม่ทราบสาเหตุ"):
-        download_youtube("https://youtu.be/abc", tmp_path)
+    with pytest.raises(MediaDownloadError, match="ไม่ทราบสาเหตุ"):
+        download_media("https://youtu.be/abc", tmp_path)
 
 
 def test_download_invalid_url_before_any_network(fake_ytdlp, tmp_path):
     with pytest.raises(VideoInvalid):
-        download_youtube("https://evil.com/x", tmp_path)
+        download_media("https://evil.com/x", tmp_path)
     assert "opts" not in fake_ytdlp  # yt-dlp ไม่ถูกสร้างเลย
 
 
@@ -365,7 +366,7 @@ def test_download_worker_reports_via_bridge(qapp, cfg, tmp_path, monkeypatch):
         progress_cb("50%", 0.5)
         return f
 
-    monkeypatch.setattr("app.media.youtube.download_youtube", fake_download)
+    monkeypatch.setattr("app.media.remote_media.download_media", fake_download)
     bridge = mod._DownloadBridge()
     bridge.progress.connect(lambda s, fr: seen.setdefault("progress", (s, fr)))
     bridge.done.connect(lambda p: seen.setdefault("done", p))
@@ -384,9 +385,9 @@ def test_download_worker_fail_emits_thai(qapp, cfg, tmp_path, monkeypatch):
     seen: dict = {}
 
     def boom(*a, **k):
-        raise YoutubeDownloadError("ลิงก์เสีย")
+        raise MediaDownloadError("ลิงก์เสีย")
 
-    monkeypatch.setattr("app.media.youtube.download_youtube", boom)
+    monkeypatch.setattr("app.media.remote_media.download_media", boom)
     bridge = mod._DownloadBridge()
     bridge.fail.connect(lambda m: seen.setdefault("fail", m))
     mod._DownloadWorker("https://youtu.be/abc", tmp_path, "ff", False, bridge).run()

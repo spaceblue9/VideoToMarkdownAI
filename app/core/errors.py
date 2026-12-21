@@ -30,9 +30,9 @@ class FFmpegNotFound(AppError):
     user_message_th = "ไม่พบ FFmpeg กรุณาติดตั้งหรือระบุ path ใน Settings"
 
 
-class YoutubeDownloadError(AppError):
-    code = "E_YT_DOWNLOAD"
-    user_message_th = "ดาวน์โหลดจาก YouTube ไม่สำเร็จ — ตรวจสอบลิงก์/เครือข่ายแล้วลองใหม่"
+class MediaDownloadError(AppError):
+    code = "E_MEDIA_DOWNLOAD"
+    user_message_th = "ดาวน์โหลดจาก YouTube/TikTok ไม่สำเร็จ — ตรวจสอบลิงก์/เครือข่ายแล้วลองใหม่"
 
 
 class ProbeFailed(AppError):
@@ -158,7 +158,7 @@ class PlayerLaunchFailed(AppError):
 
 CODE_TO_CLASS: dict[str, type[AppError]] = {}
 for _cls in (
-    AppError, FFmpegNotFound, YoutubeDownloadError, ProbeFailed, NoAudioStream, VideoInvalid, DiskFull,
+    AppError, FFmpegNotFound, MediaDownloadError, ProbeFailed, NoAudioStream, VideoInvalid, DiskFull,
     STTModelUnavailable, TranscriptionFailed, ProviderConfigError, ProviderAuthError,
     ProviderRateLimited, ProviderTimeout, ProviderServerError, ProviderUnreachable,
     ResponseFormatError, UngroundedContent, ExportFailed, OutputExists,

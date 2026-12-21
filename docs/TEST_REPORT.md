@@ -1,5 +1,15 @@
 # TEST_REPORT — ผลการทดสอบจริง
 
+## #60 TikTok — feasibility + ดาวน์โหลดจริง + suite (2026-12-21 +07:00)
+
+- Feasibility probe (ก่อนเขียนโค้ด): direct TikTok = **connection reset** (เครือข่ายมหาวิทยาลัยบล็อก TikTok); ผ่าน proxy `muproxy-basic.mahidol:8080` = extraction สำเร็จ 3/3 รูปแบบ URL (เต็ม `@user/video/ID`, ลิงก์ย่อ `vm.tiktok.com/...`, path `/t/...`); YouTube ทำงานได้ทั้ง direct และผ่าน proxy
+- กลไก proxy ในแอป: เปิดจาก Explorer = ไม่มี proxy env vars → yt-dlp อ่าน WinINET registry เอง (`ProxyEnable=1` → proxy มหาวิทยาลัย) → TikTok ใช้งานได้โดยไม่ต้องแก้โค้ด proxy; #58 (`trust_env=False`) เป็นของ httpx provider client เท่านั้น ไม่กระทบ yt-dlp; `curl_cffi` ที่ bundle อยู่รองรับ TikTok extractor
+- หลักฐานดาวน์โหลดจริงด้วยโค้ดแอปจริง (`download_media()` ของ `app/media/remote_media.py` — opts `bestaudio/best` + `ffmpeg_location` ชุดเดียวกับ UI) และ**ลบ proxy env ทิ้งก่อนรัน** (จำลองเปิดจาก Explorer): `https://www.tiktok.com/@scout2015/video/6718335390845095173` → `.mp3` 0.17 MB, `is_supported_media()` = True, `probe_video()` = has_audio=True 10.8 วิ codec mp3; host ปลอม `vm.tiktok.com.evil.com` ถูกปฏิเสธด้วย `VideoInvalid` ก่อนแตะเน็ต
+- ข้อค้นพบเชิงสิ่งแวดล้อม: proxy `muproxy-basic` ตอบ **407 เป็นหน้าต่าง ๆ** (curl: (7) CONNECT tunnel failed, response 407) — ไม่ใช่บั๊กโค้ด; เพิ่ม error map ไทย "พร็อกซีของเครือข่ายขอการยืนยันตัวตน (HTTP 407)…" + เคส "connection was reset" ให้ผู้ใช้เข้าใจสาเหตุ
+- เทสต์: ใหม่ `tests/unit/test_feature60_tiktok.py` 35 เคส (accept/reject allowlist รวม suffix/userinfo trick/schemeless/lowercase, error map 407+reset, mp3, opts ผ่าน normalize, UI + ล็อกปุ่ม, CLI rc=1); `test_feature50_youtube.py` อัปเดตตาม rename (`remote_media`/`MediaDownloadError`/`validate_media_url`/`download_media`) + closed-set lock
+- suite: **586 passed + 4 skipped**, ruff All checks passed, encoding guard 0, stray scan 0
+- ส่งมอบ 2026-12-21 08:58 +07:00: build rc=0 (1378.8 MB; selftest rc=0; open-url smoke rc=2 invalid URI) → install OK (selftest OK, owner=VideoToMarkdownAI) → restore โมเดล STT 8 ไฟล์/1923 MB → relaunch PID 14760 Responding=True
+
 ## #59 YouTube 403 — yt-dlp ที่ bundle ใน exe เก่าเกินไป (2026-12-18 +07:00)
 
 - อาการ: ผู้ใช้วาง `https://www.youtube.com/watch?v=Vx0TvDptVWc` → "โหลดไม่สำเร็จ: YouTube ส่ง HTTP 403" (error map ภาษาไทยทำงานถูกต้อง — ต้นเหตุอยู่ที่ dependency)

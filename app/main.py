@@ -34,8 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--open-url", metavar="URI", help="process videomd:// deep link")
     parser.add_argument("--cli", nargs="*", metavar="MEDIA",
                         help="headless: process media files (mp4/wav/mp3/...)")
-    parser.add_argument("--url", nargs="*", metavar="YOUTUBE_URL",
-                        help="headless: download YouTube link(s) then process (feature #50)")
+    parser.add_argument("--url", nargs="*", metavar="MEDIA_URL",
+                        help="headless: download YouTube/TikTok link(s) then process (#50, #60)")
     parser.add_argument("--with-video", action="store_true",
                         help="download with video stream (mp4) for --url (vision analysis)")
     parser.add_argument("--output-dir", help="output folder for --cli")
@@ -186,9 +186,9 @@ def _run_cli(args, log) -> int:
         provider = create_provider(cfg.provider)
     rc = 0
     media_files: list[str] = list(args.cli or [])
-    # #50: --url → ดาวน์โหลด YouTube ก่อนแล้วจึงรัน pipeline (headless)
+    # #50/#60: --url → ดาวน์โหลด YouTube/TikTok ก่อนแล้วจึงรัน pipeline (headless)
     if args.url:
-        from .media.youtube import default_download_dir, download_youtube
+        from .media.remote_media import default_download_dir, download_media
 
         try:
             ff, _ = cfg.resolved_ffmpeg()
@@ -198,8 +198,8 @@ def _run_cli(args, log) -> int:
         dest = default_download_dir(cfg.output_dir)
         for u in args.url:
             try:
-                media_files.append(str(download_youtube(u, dest, ffmpeg_path=ff,
-                                                        with_video=args.with_video)))
+                media_files.append(str(download_media(u, dest, ffmpeg_path=ff,
+                                                      with_video=args.with_video)))
             except AppError as e:
                 print(f"FAIL {u}: [{e.code}] {e.user_message_th} {e.detail}", file=sys.stderr)
                 rc = 1

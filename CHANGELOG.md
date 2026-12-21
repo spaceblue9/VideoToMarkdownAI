@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Added — #60 ดาวน์โหลดลิงก์ TikTok ได้ (2026-12-21)
+- แถบลิงก์ใน Import รองรับ TikTok: `tiktok.com`/`www`/`m` + ลิงก์ย่อ `vm`/`vt.tiktok.com` (รวม schemeless); host ปลอม (suffix/userinfo trick) ถูกปฏิเสธเหมือนเดิม — allowlist เป็น closed set ล็อกด้วยเทสต์
+- refactor ชื่อกลาง: `app/media/youtube.py` → `remote_media.py`, `download_youtube()` → `download_media()`, `validate_youtube_url()` → `validate_media_url()`, `YoutubeDownloadError` → `MediaDownloadError` (code `E_MEDIA_DOWNLOAD`) — พฤติกรรมเดิมทั้งหมดคงอยู่
+- error map เพิ่มเคสเครือข่ายที่พบจริงจาก probe: proxy ตอบ HTTP 407 + connection reset; หลักฐานจริง: ดาวน์โหลด TikTok จริง `.mp3` 0.17 MB/2 วิ ผ่าน registry proxy (เงื่อนไขเปิดจาก Explorer)
+- เทสต์ใหม่ `test_feature60_tiktok.py` 35 เคส; suite 586 passed/4 skipped, ruff/encoding ผ่าน
+
 ### Fixed — #59 ดาวน์โหลด YouTube ล้ม HTTP 403 เพราะ yt-dlp ที่ bundle เก่าเกินไป (2026-12-18)
 - ต้นเหตุ: exe bundle yt-dlp จาก .venv (2026.3.17); YouTube เปลี่ยน player → เวอร์ชันเก่าได้ 403 ทุกคลิป (reproduce รวมคลิปที่ดาวน์โหลดได้เมื่อวาน — ไม่ใช่เครือข่าย/IP/คลิป; direct และผ่าน proxy ล้มเหมือนกัน)
 - แก้: อัปเดต .venv → yt-dlp 2026.12.12; pyproject ยกขอบล่าง `>=2026.12.12`; เทสต์ regression ตรวจเวอร์ชันติดตั้งจริง ≥ ขอบล่าง (กันกรณี venv เวอร์ชันเก่า → exe ที่ ship พังเงียบ ๆ)

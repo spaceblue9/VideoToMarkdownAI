@@ -1,12 +1,16 @@
-"""YouTube downloader (#50) — วางลิงก์ → ดาวน์โหลด → ส่งเข้า pipeline เดิม.
+"""YouTube/TikTok downloader (#50, #60) — วางลิงก์ → ดาวน์โหลด → ส่งเข้า pipeline เดิม.
 
 ใช้ yt-dlp (Python API) + ffmpeg ที่ bundle มาแล้วกับแอป (ffmpeg_location).
 กติกา:
-- URL ถูกจำกัดด้วย allowlist (youtube.com / youtu.be / music / m) — host อื่นถูกปฏิเสธ
-- ค่าเริ่มต้น = เสียงล้วน (bestaudio, ไม่ re-encode → ได้ .webm/opus หรือ .m4a)
+- URL ถูกจำกัดด้วย allowlist (YouTube: youtube.com/youtu.be/music/m;
+  TikTok: tiktok.com/www/m/vm/vt รวมลิงก์ย่อ vm/vt.tiktok.com) — host อื่นถูกปฏิเสธ
+- ค่าเริ่มต้น = เสียงล้วน (bestaudio, ไม่ re-encode → ได้ .webm/opus/.m4a/.mp3 ตามที่แหล่งให้)
   with_video=True → bestvideo+bestaudio merge เป็น .mp4 (สำหรับ Vision วิเคราะห์ภาพ)
 - ความคืบหน้าผ่าน progress_cb(stage, 0..1) + ยกเลิกได้ผ่าน cancel_cb
-- error map เป็นภาษาไทย (YoutubeDownloadError) — ไม่มี fallback ซ้ำ/site อื่นแบบเงียบ ๆ
+- error map เป็นภาษาไทย (MediaDownloadError) — ไม่มี fallback ซ้ำ/site อื่นแบบเงียบ ๆ
+- เครือข่าย: yt-dlp ใช้ proxy ตาม env/system เป็นปกติ (เปิดจาก Explorer ไม่มี env
+  → อ่าน registry proxy ของ Windows เอง) — จำเป็นกับ TikTok ที่เครือข่ายบางแห่ง
+  (เช่น มหาวิทยาลัย) บล็อกการเชื่อมต่อตรง (หลักฐาน probe #60: direct = connection reset)
 - v1: ไม่มี cookies (คลิป login/age-restricted ไม่รองรับ), noplaylist (ดึงคลิปเดียว)
 """
 from __future__ import annotations
@@ -17,14 +21,17 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
-from ..core.errors import VideoInvalid, YoutubeDownloadError
+from ..core.errors import MediaDownloadError, VideoInvalid
 
 log = logging.getLogger(__name__)
 
-# allowlist เข้มงวด (#50) — เฉพาะ host ฝั่ง YouTube เท่านั้น
+# allowlist เข้มงวด (#50 YouTube, #60 TikTok) — เฉพาะ host ฝั่งสองแพลตฟอร์มเท่านั้น
 ALLOWED_HOSTS = frozenset({
+    # YouTube (#50)
     "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
     "youtu.be", "www.youtu.be",
+    # TikTok (#60) — รวมลิงก์ย่อ vm/vt.tiktok.com/CODE ที่ yt-dlp follow redirect เอง
+    "tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
 })
 
 # format strategy — เสียงล้วนไม่ re-encode (bestaudio ของ YouTube = webm/opus หรือ m4a)
@@ -42,25 +49,31 @@ _ERROR_MAP: tuple[tuple[str, str], ...] = (
     ("sign in to confirm your age", "คลิปจำกัดอายุต้อง login — ยังไม่รองรับในเวอร์ชันนี้"),
     ("members only", "คลิปนี้เป็นของสมาชิก channel — ยังไม่รองรับในเวอร์ชันนี้"),
     ("join this channel", "คลิปนี้เป็นของสมาชิก channel — ยังไม่รองรับในเวอร์ชันนี้"),
-    ("unsupported url", "นี่ไม่ใช่ลิงก์ YouTube ที่รองรับ"),
-    ("not a valid url", "นี่ไม่ใช่ลิงก์ YouTube ที่รองรับ"),
+    ("unsupported url", "นี่ไม่ใช่ลิงก์ YouTube/TikTok ที่รองรับ"),
+    ("not a valid url", "นี่ไม่ใช่ลิงก์ YouTube/TikTok ที่รองรับ"),
+    # #60: ข้อความเครือข่ายที่พบจริงจาก probe (proxy มหาวิทยาลัย / direct ถูกบล็อก)
+    ("response 407", "พร็อกซีของเครือข่ายขอการยืนยันตัวตน (HTTP 407) — "
+                     "ลองใหม่อีกครู่หนึ่งหรือตรวจสอบการตั้งค่าเครือข่าย"),
+    ("connection was reset", "เครือข่ายตัดการเชื่อมต่อ (Connection reset) — "
+                             "ลองใหม่อีกครั้งหรือตรวจสอบว่าเครือข่ายบล็อกไซต์นี้"),
 )
 
 
-def validate_youtube_url(url: str) -> str:
-    """ตรวจ allowlist — คืน URL ที่ normalize แล้ว; ไม่ใช่ YouTube → VideoInvalid.
+def validate_media_url(url: str) -> str:
+    """ตรวจ allowlist — คืน URL ที่ normalize แล้ว; ไม่ใช่ YouTube/TikTok → VideoInvalid.
 
-    ยอมแปะแบบไม่มี scheme ได้ (เช่น "youtu.be/xxx") เฉพาะเมื่อขึ้นต้นด้วย host
-    ที่อยู่ใน allowlist — host ปลอม (youtube.com.evil.com) ถูกปฏิเสธเสมอ
+    ยอมแปะแบบไม่มี scheme ได้ (เช่น "youtu.be/xxx", "vm.tiktok.com/ZM...")
+    เฉพาะเมื่อขึ้นต้นด้วย host ที่อยู่ใน allowlist — host ปลอม
+    (youtube.com.evil.com, www.tiktok.com@evil.com) ถูกปฏิเสธเสมอ
     (ตรวจ netloc จริงจาก urlparse ไม่ใช่การ match สตริงดิบ)
     """
     u = (url or "").strip()
     if not u:
-        raise VideoInvalid("ยังไม่ได้วางลิงก์ YouTube")
+        raise VideoInvalid("ยังไม่ได้วางลิงก์")
     if not urlparse(u).scheme:
         head = u.split("/", 1)[0].lower()
         if head not in ALLOWED_HOSTS:
-            raise VideoInvalid(f"รองรับเฉพาะลิงก์ YouTube: {u[:80]}")
+            raise VideoInvalid(f"รองรับเฉพาะลิงก์ YouTube/TikTok: {u[:80]}")
         u = "https://" + u
     try:
         p = urlparse(u)
@@ -70,7 +83,7 @@ def validate_youtube_url(url: str) -> str:
         raise VideoInvalid(f"รองรับเฉพาะ http(s): {u[:80]}")
     host = (p.hostname or "").lower()
     if host not in ALLOWED_HOSTS:
-        raise VideoInvalid(f"รองรับเฉพาะลิงก์จาก YouTube: {u[:80]}")
+        raise VideoInvalid(f"รองรับเฉพาะลิงก์จาก YouTube/TikTok: {u[:80]}")
     return u
 
 
@@ -112,7 +125,7 @@ def _fmt_stage(d: dict) -> str:
     return " · ".join(parts) if parts else "เริ่มดาวน์โหลด…"
 
 
-def download_youtube(
+def download_media(
     url: str,
     dest_dir: str | Path,
     *,
@@ -121,11 +134,11 @@ def download_youtube(
     progress_cb: ProgressFn | None = None,
     cancel_cb: Callable[[], bool] | None = None,
 ) -> Path:
-    """ดาวน์โหลด YouTube → คืน path ของไฟล์ที่ดาวน์โหลด (รันใน worker thread เท่านั้น).
+    """ดาวน์โหลด YouTube/TikTok → คืน path ของไฟล์ที่ดาวน์โหลด (รันใน worker thread เท่านั้น).
 
-    raises: VideoInvalid (URL ไม่ผ่าน allowlist), YoutubeDownloadError (ดาวน์โหลดล้มเหลว)
+    raises: VideoInvalid (URL ไม่ผ่าน allowlist), MediaDownloadError (ดาวน์โหลดล้มเหลว)
     """
-    clean = validate_youtube_url(url)  # ตรวจก่อน — ไม่ต้องโหลดโมดูลหนักถ้า URL ปลอม
+    clean = validate_media_url(url)  # ตรวจก่อน — ไม่ต้องโหลดโมดูลหนักถ้า URL ปลอม
     import yt_dlp  # local import: โมดูลหนัก — โหลดเฉพาะเมื่อผู้ใช้กดดาวน์โหลดจริง
 
     dest = Path(dest_dir)
@@ -182,14 +195,14 @@ def download_youtube(
                         path = cand
     except yt_dlp.utils.DownloadError as e:
         if state["cancelled"]:
-            raise YoutubeDownloadError("ยกเลิกการดาวน์โหลดแล้ว") from e
-        raise YoutubeDownloadError(_map_error(str(e))) from e
-    except YoutubeDownloadError:
+            raise MediaDownloadError("ยกเลิกการดาวน์โหลดแล้ว") from e
+        raise MediaDownloadError(_map_error(str(e))) from e
+    except MediaDownloadError:
         raise
     except Exception as e:  # noqa: BLE001 — map ทุกอย่างให้ผู้ใช้เข้าใจได้
-        raise YoutubeDownloadError(f"เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ: {e}"[:300]) from e
+        raise MediaDownloadError(f"เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ: {e}"[:300]) from e
 
     if path is None or not path.exists():
-        raise YoutubeDownloadError("ดาวน์โหลดจบแล้วแต่ไม่พบไฟล์ในโฟลเดอร์ปลายทาง")
-    log.info("youtube download done: %s (%.1f MB)", path.name, path.stat().st_size / 1e6)
+        raise MediaDownloadError("ดาวน์โหลดจบแล้วแต่ไม่พบไฟล์ในโฟลเดอร์ปลายทาง")
+    log.info("media download done: %s (%.1f MB)", path.name, path.stat().st_size / 1e6)
     return path

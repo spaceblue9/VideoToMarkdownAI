@@ -1,4 +1,4 @@
-"""Import page — เลือกไฟล์/โฟลเดอร์, ลิงก์ YouTube (#50), สร้าง job, เริ่ม queue worker."""
+"""Import page — เลือกไฟล์/โฟลเดอร์, ลิงก์ YouTube/TikTok (#50, #60), สร้าง job, เริ่ม queue worker."""
 from __future__ import annotations
 
 import threading
@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtWidgets
 from ..core.config import AppConfig
 from ..core.errors import AppError, VideoInvalid
 from ..media.formats import SUPPORT_FILTER, SUPPORTED_SUFFIXES, is_supported_media, scan_media_files
-from ..media.youtube import default_download_dir, validate_youtube_url
+from ..media.remote_media import default_download_dir, validate_media_url
 from ..storage.db import Database
 from ..storage.job_repository import JobRepository
 from ..storage.video_repository import VideoRepository
@@ -33,7 +33,7 @@ class _DownloadBridge(QtCore.QObject):
 
 
 class _DownloadWorker(QtCore.QRunnable):
-    """#50: ดาวน์โหลด YouTube ใน background thread.
+    """#50/#60: ดาวน์โหลด YouTube/TikTok ใน background thread.
 
     บั๊ก #27: PySide6 6.12 — QRunnable ไม่มี Signal ที่ใช้ได้ → รายงานผลผ่าน
     bridge QObject (_DownloadBridge) ซึ่ง emit จาก thread ไหนก็ได้อย่างปลอดภัย.
@@ -57,10 +57,10 @@ class _DownloadWorker(QtCore.QRunnable):
         return self._finished.wait(timeout)
 
     def run(self):  # noqa: D102 — QRunnable entry
-        from ..media.youtube import download_youtube
+        from ..media.remote_media import download_media
 
         try:
-            path = download_youtube(
+            path = download_media(
                 self.url, self.dest_dir, ffmpeg_path=self.ffmpeg_path,
                 with_video=self.with_video,
                 progress_cb=lambda stage, frac: self._bridge.progress.emit(stage, frac),
@@ -90,7 +90,7 @@ class ImportPage(QtWidgets.QWidget):
         exts = ", ".join(sorted(s.lstrip(".") for s in SUPPORTED_SUFFIXES))
         hint = QtWidgets.QLabel(
             "1 เลือกวิธีนำเข้าอย่างใดอย่างหนึ่ง  →  2 ตรวจรายการ  →  3 ส่งเข้าคิว\n"
-            "ใช้ไฟล์ในเครื่อง หรือ ลิงก์ YouTube ก็ได้ ไม่จำเป็นต้องทำทั้งสองแบบ")
+            "ใช้ไฟล์ในเครื่อง หรือ ลิงก์ YouTube/TikTok ก็ได้ ไม่จำเป็นต้องทำทั้งสองแบบ")
         hint.setToolTip(f"รองรับ: {exts} · ไฟล์เสียงจากหน้า Record นำเข้าได้โดยตรง")
         hint.setObjectName("hint")
         hint.setWordWrap(True)
@@ -101,18 +101,20 @@ class ImportPage(QtWidgets.QWidget):
         self.source_tabs.setAccessibleName("เลือกวิธีนำเข้าอย่างใดอย่างหนึ่ง")
         self.local_input, local_layout = self._section("เลือกวิดีโอหรือเสียงจากเครื่อง")
         self.source_tabs.addTab(self.local_input, "ไฟล์ในเครื่อง")
-        youtube_card, youtube_layout = self._section("วางลิงก์แล้วดาวน์โหลด ไม่ต้องเลือกไฟล์จากเครื่อง")
-        self.source_tabs.addTab(youtube_card, "ลิงก์ YouTube")
+        link_card, link_layout = self._section("วางลิงก์แล้วดาวน์โหลด ไม่ต้องเลือกไฟล์จากเครื่อง")
+        self.source_tabs.addTab(link_card, "ลิงก์ YouTube/TikTok")
         lay.addWidget(self.source_tabs)
         self.local_file_buttons = QtWidgets.QWidget()
         picker_row = QtWidgets.QHBoxLayout(self.local_file_buttons)
         picker_row.setContentsMargins(0, 0, 0, 0)
         local_layout.addWidget(self.local_file_buttons)
 
-        # --- #50: แถวลิงก์ YouTube (ดาวน์โหลด → เข้า pending → เพิ่มเข้า Queue) ---
+        # --- #50/#60: แถวลิงก์ YouTube/TikTok (ดาวน์โหลด → เข้า pending → เพิ่มเข้า Queue) ---
         ytl = QtWidgets.QHBoxLayout()
         self.yt_url = QtWidgets.QLineEdit()
-        self.yt_url.setPlaceholderText("วางลิงก์ YouTube เช่น https://www.youtube.com/watch?v=...")
+        self.yt_url.setPlaceholderText(
+            "วางลิงก์ YouTube หรือ TikTok เช่น https://www.youtube.com/watch?v=... "
+            "หรือ https://www.tiktok.com/@user/video/...")
         self.chk_with_video = QtWidgets.QCheckBox("รวมวิดีโอ (mp4)")
         self.chk_with_video.setToolTip("ดาวน์โหลดพร้อมวิดีโอ — ใช้เมื่อเปิด Vision วิเคราะห์ภาพ")
         self.btn_dl = QtWidgets.QPushButton("ดาวน์โหลด")
@@ -126,7 +128,7 @@ class ImportPage(QtWidgets.QWidget):
         ytl.addWidget(self.chk_with_video)
         ytl.addWidget(self.btn_dl)
         ytl.addWidget(self.btn_dl_cancel)
-        youtube_layout.addLayout(ytl)
+        link_layout.addLayout(ytl)
         self.dl_bar = QtWidgets.QProgressBar()
         self.dl_bar.setTextVisible(False)
         self.dl_bar.setRange(0, 100)
@@ -135,13 +137,13 @@ class ImportPage(QtWidgets.QWidget):
         self.dl_status.setObjectName("hint")
         self.dl_status.hide()
         tos = QtWidgets.QLabel(
-            "หมายเหตุ: การดาวน์โหลดคลิปจาก YouTube อาจขัดเงื่อนไขการใช้งานของแพลตฟอร์ม — "
+            "หมายเหตุ: การดาวน์โหลดคลิปจาก YouTube/TikTok อาจขัดเงื่อนไขการใช้งานของแพลตฟอร์ม — "
             "ใช้เพื่อการศึกษาส่วนตัวเท่านั้น")
         tos.setObjectName("hint")
         tos.setWordWrap(True)
-        youtube_layout.addWidget(self.dl_bar)
-        youtube_layout.addWidget(self.dl_status)
-        youtube_layout.addWidget(tos)
+        link_layout.addWidget(self.dl_bar)
+        link_layout.addWidget(self.dl_status)
+        link_layout.addWidget(tos)
 
         file_card, file_layout = self._section("2. ตรวจรายการที่เตรียมสรุป")
         lay.addWidget(file_card, 1)
@@ -289,21 +291,21 @@ class ImportPage(QtWidgets.QWidget):
             self.cfg.save()
             self.out_label.setText(f"Output: {d}")
 
-    # --- #50: ดาวน์โหลด YouTube ---
+    # --- #50/#60: ดาวน์โหลด YouTube/TikTok ---
     def _start_download(self):
         url = self.yt_url.text().strip()
         if not url:
-            QtWidgets.QMessageBox.information(self, "ดาวน์โหลด YouTube", "ยังไม่ได้วางลิงก์ YouTube")
+            QtWidgets.QMessageBox.information(self, "ดาวน์โหลดลิงก์", "ยังไม่ได้วางลิงก์")
             return
         try:
-            clean = validate_youtube_url(url)
+            clean = validate_media_url(url)
         except VideoInvalid as e:
-            QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", _err_text(e))
+            QtWidgets.QMessageBox.warning(self, "ดาวน์โหลดลิงก์", _err_text(e))
             return
         try:
             ff, _ = self.cfg.resolved_ffmpeg()
         except AppError as e:
-            QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", _err_text(e))
+            QtWidgets.QMessageBox.warning(self, "ดาวน์โหลดลิงก์", _err_text(e))
             return
         self.source_tabs.setCurrentIndex(1)
         dest = default_download_dir(self.cfg.output_dir)
@@ -347,7 +349,7 @@ class ImportPage(QtWidgets.QWidget):
 
     def _on_dl_fail(self, text: str):
         self._dl_reset()
-        QtWidgets.QMessageBox.warning(self, "ดาวน์โหลด YouTube", text)
+        QtWidgets.QMessageBox.warning(self, "ดาวน์โหลดลิงก์", text)
 
     def _dl_reset(self):
         self.source_tabs.tabBar().setEnabled(True)
