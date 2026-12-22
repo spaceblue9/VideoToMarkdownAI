@@ -24,7 +24,7 @@
 - สตรีมเสียงเป็นช่วง + VAD (Silero) → transcript แบบ timestamp ต่อ segment
 - สรุปเป็นภาษาไทย: ภาพรวม + บท (chapters) + ศัพท์สำคัญ — validator ปฏิเสธ timestamp/segment id ที่โมเดล "แต่งขึ้นเอง"
 - Export เป็น Markdown (UTF-8, YAML frontmatter, **atomic write** — ไม่เขียนทับเงียบๆ)
-- ลิงก์ `videomd://open?id=<video_id>&t=<seconds>` ในไฟล์ .md เปิดวิดีโอใน mpv/VLC ที่เวลาจริงของ segment
+- ลิงก์ `videomd://open?id=<video_id>&t=<seconds>` ในไฟล์ .md เปิดวิดีโอใน mpv/VLC ที่เวลาจริงของ segment — บน**เครื่องอื่น**ต้องติดตั้งแอป+Register handler และ relink ไฟล์วิดีโอครั้งเดียว (ขั้นตอนใน MANUAL §7.1)
 - ลงทะเบียน protocol handler `videomd://` ระดับ HKCU (ไม่ต้องใช้ admin)
 - Queue แบบ background worker: progress %, cancel/retry, **รันซ้ำ (Re-run — AC-18 confirm ก่อนเขียนทับ)**, ปุ่มถูกล็อกขณะรัน, ลบงานได้ (confirm dialog + ไม่แตะไฟล์วิดีโอต้นฉบับ)
 - นำเข้าแบบ **drag-and-drop** (ลากไฟล์วิดีโอ/เสียงทุกฟอร์แมตที่รองรับ หรือโฟลเดอร์มาวางในหน้า Import)
