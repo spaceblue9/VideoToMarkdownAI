@@ -3,12 +3,12 @@
 ## บันทึกและส่ง GitHub — 2026-12-24
 
 - [x] GREL1 ตรวจ diff/staged files, secrets และไฟล์ส่วนตัว ไม่เพิ่ม build/dist/config/License/private key; ยืนยัน checks ล่าสุดและ remote — เสร็จ 2026-12-24 14:36 +07:00; 39 ไฟล์ไม่มี secret/token/device request/Installer binary; staged diff check ผ่าน, ruff/encoding ผ่าน; full tests ล่าสุด 611 passed/4 skipped; fetch แล้ว HEAD ตรง origin/main ที่ 18ef4e6
-- [ ] GREL2 commit ระบบ License, Owner/Customer UI, เครื่องมือ Manager, ตัวติดตั้ง/QA และคู่มือ
-- [ ] GREL3 push main ไป origin และตรวจ remote HEAD/working tree พร้อมบันทึกผล
+- [x] GREL2 commit ระบบ License, Owner/Customer UI, เครื่องมือ Manager, ตัวติดตั้ง/QA และคู่มือ — เสร็จ 2026-12-24 14:37 +07:00; local commit e2fd549de54f68903970e694b4ab7ae8be86985d, 39 files/1926 insertions/7 deletions
+- [ ] GREL3 push main ไป origin และตรวจ remote HEAD/working tree พร้อมบันทึกผล — BLOCKED 2026-12-24 14:42 +07:00; git push ตอบ Invalid username or token / Authentication failed; GitHub connector อ่าน repo ได้แต่ create_tree ถูก 403 Resource not accessible by integration จึงยังไม่มี commit ใหม่นี้บน remote
 
 เอกยืนยัน "ได้แล้วครับ" และสั่ง commit/push วันที่ 2026-12-24 14:35 +07:00 โดยไม่ได้ระบุรายการทดสอบผู้ใช้เพิ่มเติม เก็บผล QA รายละเอียดเดิมไว้ตามจริง
 
-Prompt ต่อ: ทำ GREL1–GREL3 เฉพาะ source/tests/scripts/installer/docs ที่พัฒนาในรอบ License นี้ ห้าม stage private key หรือ Installer binary ใน dist ใช้ git push ปกติ ไม่ force ตรวจ origin/main ก่อน push และบันทึก commit SHA/remote verification โดยรักษาข้อมูลจริงทุกอย่าง
+Prompt ต่อ: GREL1–GREL2 เสร็จแล้ว GREL3 รอเอกยืนยันตัวตน GitHub ใหม่ผ่าน git credential-manager github login --browser --username spaceblue9 --force (ไม่ส่ง token ในแชต) แล้ว fetch/ตรวจ remote ใหม่และ git push origin main ปกติ ไม่ force; commit หลัก e2fd549 เก็บ source License/Installer ครบและมี docs commit บันทึกสถานะตามหลัง ต้องตรวจ local HEAD ตรง remote refs/heads/main หลัง push สำเร็จ ห้าม stage private key, License จริง หรือ dist/build/output-program; payload ชั่วคราวสำหรับการส่งผ่าน connector อยู่ output-program/git-publish.json และไม่ได้เข้า Git ไม่มี remote commit ใหม่จากการลอง connector เพราะถูก 403
 
 ## Customer installer ด้วยกุญแจจริงของเอก — 2026-12-24
 

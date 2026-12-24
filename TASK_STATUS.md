@@ -1,5 +1,12 @@
 # TASK_STATUS — Video to Markdown AI
 
+## GitHub หลังเอกยืนยันใช้งานได้ — 2026-12-24 14:42 +07:00
+
+- เอกยืนยัน "ได้แล้วครับ" และขอ commit/push; commit หลัก e2fd549de54f68903970e694b4ab7ae8be86985d สำเร็จใน main (39 files); ตรวจไม่พบ private key, License จริง, device request, API token หรือ binary ใน commit; checks ล่าสุด 611 passed/4 skipped, ruff/encoding ผ่าน
+- Push ยัง BLOCKED: Git Credential Manager ในเครื่องส่งข้อมูลที่ GitHub ปฏิเสธ (Invalid username or token); ตัวเชื่อมต่อ GitHub อ่าน repo ได้แต่เขียน tree ไม่ได้ (403 Resource not accessible by integration) ไม่มีการข้ามสิทธิ์หรือ force push
+- ขั้นถัดไป: เอกลงชื่อเข้าใช้ใหม่ด้วย git credential-manager github login --browser --username spaceblue9 --force แล้วแจ้งให้ทำ git push origin main ต่อ; ตรวจ remote ก่อน/หลัง push และอัปเดต plan.md ไม่ต้องส่ง token/private key ในแชต
+
+
 ## Customer release กุญแจจริงของเอก — 2026-12-24 14:28 +07:00
 
 - ใช้เฉพาะ D:/LicenseKeys/VideoToMarkdownAI/public.pem; Ed25519 SPKI SHA256 91BEDF348E4BF56F3FBF8B5CA90152A4B29E1BD2EF0B5BB3B0F8DC981EFD8F05; อ่าน entry ใน executable ยืนยัน public key ตรงต้นฉบับและ configure customer; PYZ ไม่มี Owner Manager ไม่เปิด private key
