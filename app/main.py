@@ -39,6 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--with-video", action="store_true",
                         help="download with video stream (mp4) for --url (vision analysis)")
     parser.add_argument("--output-dir", help="output folder for --cli")
+    license_actions = parser.add_mutually_exclusive_group()
+    license_actions.add_argument("--license-status", action="store_true", help="show offline license status")
+    license_actions.add_argument("--license-request", action="store_true", help="create/show this profile's request code")
+    license_actions.add_argument("--license-activate-file", metavar="FILE", help="activate from a UTF-8 license file")
+    parser.add_argument("--license-report", metavar="FILE", help="save license result as JSON (new file only)")
     parser.add_argument("--register-protocol", action="store_true", help="register videomd:// handler")
     parser.add_argument("--unregister-protocol", action="store_true")
     parser.add_argument("--selftest", action="store_true",
@@ -47,7 +52,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="print current videomd:// registry state (evidence helper)")
     args = parser.parse_args(argv)
 
+    if args.license_report and not (args.license_status or args.license_request or args.license_activate_file):
+        parser.error("--license-report requires a license action")
+
     log = setup_logging()
+
+    if args.license_status or args.license_request or args.license_activate_file:
+        return _run_license_action(args)
 
     if args.selftest:
         return _run_selftest()
@@ -83,6 +94,40 @@ def main(argv: list[str] | None = None) -> int:
         return _run_cli(args, log)
 
     return _run_gui(log)
+
+
+def _run_license_action(args) -> int:
+    import json
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from .licensing import service
+
+    current = service()
+    try:
+        request = current.request_code() if args.license_request else None
+        if args.license_activate_file:
+            path = Path(args.license_activate_file)
+            if path.stat().st_size > 4096:
+                raise ValueError("Invalid license file")
+            current.activate(path.read_text(encoding="utf-8-sig").strip())
+        result = asdict(current.status())
+        if request:
+            result["request"] = request
+        rc = 0
+    except Exception:
+        result = {"mode": "error", "message": "ทำรายการสิทธิ์ไม่ได้ กรุณาตรวจไฟล์/รหัสเครื่อง/โปรไฟล์"}
+        rc = 1
+    text = json.dumps(result, ensure_ascii=True)
+    if args.license_report:
+        try:
+            with Path(args.license_report).open("x", encoding="utf-8") as stream:
+                stream.write(text)
+        except OSError:
+            return 1
+    else:
+        print(text)
+    return rc
 
 
 def _run_selftest() -> int:
@@ -165,12 +210,18 @@ def _run_selftest() -> int:
 
 
 def _run_cli(args, log) -> int:
+    from .licensing import LicenseError, require_active
+
+    try:
+        require_active()
+    except LicenseError as exc:
+        print(exc.user_message_th, file=sys.stderr)
+        return 1
     from .core.config import AppConfig
     from .core.errors import AppError
     from .core.pipeline import run_pipeline
     from .providers.manager import create_provider
     from .storage.db import Database
-
     cfg = AppConfig.load()
     if args.output_dir:
         cfg.output_dir = args.output_dir
@@ -239,7 +290,14 @@ def _run_gui(log) -> int:
 
     # T503: first-run wizard (ข้ามได้ — cancel = ใช้ค่าเริ่มต้น)
     try:
-        run_first_run_wizard()
+        from .licensing import service
+
+        if not service().status().active:
+            from .ui.license_dialog import LicenseDialog
+
+            LicenseDialog().exec()
+        if service().status().active:
+            run_first_run_wizard()
     except Exception:
         log.exception("first-run wizard crashed — continue with defaults")
 

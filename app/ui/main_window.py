@@ -142,6 +142,30 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sidebar_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Ctrl+B"), self)
         self.sidebar_shortcut.activated.connect(self.btn_sidebar.toggle)
         self._set_sidebar_visible(True)
+        self.btn_license = QtWidgets.QToolButton()
+        self.btn_license.clicked.connect(self._show_license)
+        header_layout.addWidget(self.btn_license)
+        self._license_timer = QtCore.QTimer(self)
+        self._license_timer.timeout.connect(self._refresh_license)
+        self._license_timer.start(30_000)
+        self._refresh_license()
+
+    def _show_license(self):
+        from .license_dialog import LicenseDialog
+
+        LicenseDialog(self).exec()
+        self._refresh_license()
+
+    def _refresh_license(self):
+        from ..licensing import service
+
+        status = service().status()
+        if status.mode == "development":
+            self.btn_license.setText("รุ่นเจ้าของ · พร้อมใช้งาน")
+        else:
+            self.btn_license.setText("สิทธิ์ใช้งาน" if status.active else "สิทธิ์ใช้งาน · เปิดใช้ / ต่ออายุ")
+        self.btn_license.setToolTip(status.message)
+        self.preview_page.editor.setReadOnly(not status.active)
 
     def _set_sidebar_visible(self, visible: bool):
         self.sidebar.setVisible(visible)
@@ -173,7 +197,7 @@ class MainWindow(QtWidgets.QMainWindow):
         clay.setSpacing(6)
         dev = QtWidgets.QLabel("ผู้พัฒนา  นายศราวุฒิ สิทธารถ")
         dev.setObjectName("devName")
-        ver = QtWidgets.QLabel("version 0.1.0")
+        ver = QtWidgets.QLabel("version 0.1.1")
         ver.setObjectName("hint")
         feat = QtWidgets.QLabel(
             "local-first: ถอดเสียงด้วย faster-whisper ในเครื่อง; "

@@ -270,6 +270,10 @@ class QueuePage(QtWidgets.QWidget):
         return None
 
     def _start_pending(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         # บั๊ก #27: PySide6 6.12 — QRunnable instance ไม่มี .start/.isActive
         # (inherited QThread member ถูกเอาออก) + Signal บน QRunnable ใช้ไม่ได้
         # → schedule ผ่าน QThreadPool + track worker เองด้วย list
@@ -295,6 +299,10 @@ class QueuePage(QtWidgets.QWidget):
         QtCore.QThreadPool.globalInstance().start(self._worker)
 
     def _rerun_selected(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         """A2 (Meetily-style retranscribe): รันงานที่เลือกใหม่ — AC-18 confirm
         ก่อนเสมอเพราะ output .md เดิมจะถูกเขียนทับ."""
         jid = self._selected_job()
@@ -327,6 +335,10 @@ class QueuePage(QtWidgets.QWidget):
             self.refresh()
 
     def _retry_failed(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         for j in self.jobs.list_by_state("failed"):
             self.jobs.set_state(j.job_id, "queued", 0.0, error_code=None, error_message=None)
         self.refresh()

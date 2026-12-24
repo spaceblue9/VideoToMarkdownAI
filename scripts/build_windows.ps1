@@ -19,12 +19,18 @@ param(
     [switch]$IncludeModel,   # bundle tools\models\faster-whisper-small (~464MB)
     [switch]$Console,        # build with console (CLI diagnostics) instead of --windowed
     [switch]$SkipSmokeTest,
+    [switch]$Customer,
+    [string]$LicensePublicKey = "",
     [string]$PythonExe = "",
     [ValidatePattern('^[A-Za-z0-9_-]*$')]
     [string]$BuildTag = ""
 )
 
 $ErrorActionPreference = "Stop"
+if ($Customer -and (-not $LicensePublicKey -or -not $BuildTag)) {
+    throw "Customer build requires -LicensePublicKey public.pem and a separate -BuildTag"
+}
+if ($LicensePublicKey -and -not $Customer) { throw "Use -Customer with -LicensePublicKey" }
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -63,12 +69,21 @@ foreach ($target in @($workRoot, $distRoot)) {
     New-Item -ItemType Directory -Path $resolvedTarget -Force | Out-Null
 }
 
+# Embed mode/public key in the executable entry, never in mutable config/env.
+$generatedEntry = Join-Path $workRoot "entry_videomd.py"
+$bootstrapArgs = @("-m", "scripts.license_build_entry", $entry, $generatedEntry)
+if ($Customer) { $bootstrapArgs += @("--public-key", $LicensePublicKey) }
+& $py @bootstrapArgs
+if (-not $?) { throw "License bootstrap validation failed" }
+$entry = $generatedEntry
+
 # --- pyinstaller args ---
 $pyArgs = @(
     "-m", "PyInstaller",
     "--name", "VideoToMarkdownAI",
     "--noconfirm",
     "--onedir",
+    "--paths", $root,
     "--workpath", $workRoot,
     "--distpath", $distRoot,
     "--specpath", $workRoot,

@@ -4,12 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "videoto-markdown-ai"
-version = "0.1.0"
+version = "0.1.1"
 description = "Video to Markdown AI — แปลง MP4 เป็น Markdown สรุปภาษาไทย พร้อม timestamp deep-link"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary" }
 dependencies = [
+    "cryptography>=44",
+    "filelock>=3.13",
     "httpx>=0.28",
     "jinja2>=3.1",
     "pyyaml>=6.0",

@@ -147,6 +147,9 @@ class OpenWebUIProvider:
         return await with_retry(call, max_retries=self.config.max_retries)
 
     async def generate(self, model: str, messages: list[dict], *, temperature: float = 0.2) -> str:
+        from ..licensing import require_active
+
+        require_active()
         if not model:
             model = self.config.model_id
         payload = {"model": model, "messages": messages, "stream": False, "temperature": temperature}

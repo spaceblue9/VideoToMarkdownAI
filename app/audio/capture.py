@@ -160,6 +160,9 @@ class Recorder:
         - แบ่งหน้าต่างที่ขอบเขตเฟรมแม่นยำ → หน้าต่าง k ครอบเวลาไฟล์
           [k*window_seconds, (k+1)*window_seconds) เป๊ะ (offset ไม่เพี้ยน)
         """
+        from ..licensing import require_active
+
+        require_active()
         backend = self._backend or default_backend()
         dev = self.device
         pa = backend.PyAudio()

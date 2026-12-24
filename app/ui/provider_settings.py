@@ -405,6 +405,10 @@ class ProviderSettingsPage(QtWidgets.QWidget):
             self._info(f"Fetch Models ล้มเหลว: {e.user_message_th} [{e.code}]")
 
     def _test_summary(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         import asyncio
 
         try:

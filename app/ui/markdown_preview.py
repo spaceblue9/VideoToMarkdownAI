@@ -492,6 +492,10 @@ class PreviewPage(QtWidgets.QWidget):
 
     # --- แทรกเครื่องมือ (insert snippets ที่ตำแหน่งเคอร์เซอร์ใน editor) ---
     def _insert_snippet(self, before: str, after: str, placeholder: str = ""):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         """แทรก snippet; ถ้ามีข้อความถูกเลือก → ห่อด้วย snippet;
         ถ้าไม่มี →แทรก placeholder แล้วเลือกไว้ให้พิมพ์ทับได้เลย."""
         cur = self.editor.textCursor()
@@ -509,6 +513,10 @@ class PreviewPage(QtWidgets.QWidget):
         self.editor.setFocus()
 
     def _insert_image(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         f, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "เลือกไฟล์ภาพ", "", "Image (*.png *.jpg *.jpeg *.gif *.webp)")
         if not f:
@@ -530,6 +538,10 @@ class PreviewPage(QtWidgets.QWidget):
             return p.as_posix()
 
     def _insert_image_base64(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         f, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "เลือกไฟล์ภาพ (embed Base64)", "", "Image (*.png *.jpg *.jpeg *.gif *.webp)")
         if not f:
@@ -558,6 +570,10 @@ class PreviewPage(QtWidgets.QWidget):
         self.editor.setFocus()
 
     def _insert_link(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         url, ok = QtWidgets.QInputDialog.getText(self, "แทรกลิงก์", "URL:")
         if not ok or not url.strip():
             return
@@ -641,6 +657,10 @@ class PreviewPage(QtWidgets.QWidget):
 
     # --- บันทึก ---
     def _save(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         if not self.current_path:
             return
         if self._dirty:

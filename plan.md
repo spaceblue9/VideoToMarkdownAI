@@ -1,5 +1,66 @@
 # แผนปรับปรุง Video to Markdown AI
 
+## บันทึกและส่ง GitHub — 2026-12-24
+
+- [x] GREL1 ตรวจ diff/staged files, secrets และไฟล์ส่วนตัว ไม่เพิ่ม build/dist/config/License/private key; ยืนยัน checks ล่าสุดและ remote — เสร็จ 2026-12-24 14:36 +07:00; 39 ไฟล์ไม่มี secret/token/device request/Installer binary; staged diff check ผ่าน, ruff/encoding ผ่าน; full tests ล่าสุด 611 passed/4 skipped; fetch แล้ว HEAD ตรง origin/main ที่ 18ef4e6
+- [ ] GREL2 commit ระบบ License, Owner/Customer UI, เครื่องมือ Manager, ตัวติดตั้ง/QA และคู่มือ
+- [ ] GREL3 push main ไป origin และตรวจ remote HEAD/working tree พร้อมบันทึกผล
+
+เอกยืนยัน "ได้แล้วครับ" และสั่ง commit/push วันที่ 2026-12-24 14:35 +07:00 โดยไม่ได้ระบุรายการทดสอบผู้ใช้เพิ่มเติม เก็บผล QA รายละเอียดเดิมไว้ตามจริง
+
+Prompt ต่อ: ทำ GREL1–GREL3 เฉพาะ source/tests/scripts/installer/docs ที่พัฒนาในรอบ License นี้ ห้าม stage private key หรือ Installer binary ใน dist ใช้ git push ปกติ ไม่ force ตรวจ origin/main ก่อน push และบันทึก commit SHA/remote verification โดยรักษาข้อมูลจริงทุกอย่าง
+
+## Customer installer ด้วยกุญแจจริงของเอก — 2026-12-24
+
+- [x] CREL1 ตรวจ public.pem ที่เอกระบุว่าเป็น Ed25519 public key และบันทึก fingerprint; อ่านเฉพาะ public key ไม่เปิด private key — เสร็จ 2026-12-24 14:22 +07:00; 113 bytes, SPKI SHA256 91BEDF348E4BF56F3FBF8B5CA90152A4B29E1BD2EF0B5BB3B0F8DC981EFD8F05; PEM SHA256 5BE96B54F6E7820634F1553D36B53FE2A1C15F52F49907B584D8FDCE831482B6
+- [x] CREL2 build -Customer รุ่น 0.1.1 ด้วยกุญแจจริง แยก tag/โฟลเดอร์จาก Owner และ customer-qa; ตรวจ baked key ตรงไฟล์ที่ได้รับและไม่มีโมดูล Owner Manager — เสร็จ 2026-12-24 14:24 +07:00; frozen selftest rc=0/invalid URI rc=2; อ่าน entry ใน executable ยืนยัน customer bootstrap และ PEM ตรงต้นฉบับ; PYZ ไม่มี scripts.license_owner; payload SHA256 807010E68DA27913984B9E794C2B37C7AE21B5172B9EEBE6041C64DB99D1A28C
+- [x] CREL3 สร้างตัวติดตั้ง Customer และตรวจติดตั้ง/อัปเกรด/ถอนแบบแยกพื้นที่; ไม่มี License ต้อง locked, ขอรหัสเครื่องได้, CLI งานใหม่ถูกบล็อก, รหัสจากกุญแจอื่นเปิดใช้ไม่ได้; ไม่ออก License จริงแทนเอก — เสร็จ 2026-12-24 14:27 +07:00; ทั้งหมดผ่าน รวม wrong-issuer แล้ว license store ไม่เปลี่ยน; installed selftest ผ่าน; config/License/registry/protocol จริงตรงเดิม หลักฐาน output-program/installer-qa-customer-release-20261224-customer/result.json
+- [x] CREL4 ตรวจ native Windows หน้าลูกค้า/อ่านเอกสารเดิม, SHA256 และเอกสารส่งมอบ; ไม่ติดตั้งทับ Owner หรือแก้ข้อมูลจริง ไม่แจก Manager/private key ไปกับลูกค้า — เสร็จ 2026-12-24 14:28 +07:00; native dialog แสดงเปิดใช้ 365 วัน ปุ่มขอรหัส/activate มีให้ใช้; ปิดเข้า Documents ได้ editor readonly และ copy/export ยังอยู่; QA exit 0; full tests 611 passed/4 skipped in 71.58s, ruff/encoding ผ่าน
+
+Prompt ต่อ: CREL1–CREL4 เสร็จแล้ว รุ่นลูกค้าจริง 0.1.1 อยู่ dist/installers-customer-release-20261224/VideoToMarkdownAI-Setup-0.1.1-customer-release-20261224.exe ใช้ D:/LicenseKeys/VideoToMarkdownAI/public.pem ที่เอกให้และตรวจ baked key ตรงแล้ว ดู docs/CUSTOMER_QUICKSTART.md, output-program/customer-release-20261224-package-verification.json และ output-program/installer-qa-customer-release-20261224-customer/result.json ห้ามเปิด private key ไม่เคยออก/activate License จริงใน QA; เอกใช้ Manager เลือกกุญแจคู่เดิมเพื่อออกรหัสจาก VMD1 ของลูกค้า หากทดสอบบนเครื่อง Owner ให้เลือกโฟลเดอร์ Customer อื่น ยังไม่ได้ติดตั้งทับ Owner หรือแก้ข้อมูลจริง ถ้า build ใหม่ใช้ Python .venv/runtime312/Scripts/python.exe และ tag ใหม่ รักษา package เก่าทั้งหมด
+
+ส่งมอบ Customer 0.1.1 — 2026-12-24 14:28 +07:00: Setup 249,778,067 bytes SHA256 87F6AD4F2DC1D46FD73BFB2AD28A18744AFE3AAE4248335CE09E002C78C93174; public SPKI SHA256 91BEDF348E4BF56F3FBF8B5CA90152A4B29E1BD2EF0B5BB3B0F8DC981EFD8F05; ไม่มี private key/Manager ใน payload ไม่รวมโมเดล STT ก้อนใหญ่; ยังไม่ได้ทดสอบ activate ด้วย License ที่ออกจากกุญแจจริงหรือบน Windows เครื่องใหม่; positive/expired/renewal ใช้กุญแจจำลองใน suite
+
+## แก้หน้าสิทธิ์ของรุ่น Owner — 2026-12-24
+
+- [x] OUI1 ยืนยันสาเหตุ: Owner ไม่สร้างรหัสเครื่องตามนโยบาย แต่ dialog แสดงขั้นตอนลูกค้าและจับ error เป็น Windows/profile ผิดบริบท — เสร็จ 2026-12-24 10:27 +07:00; service.request_code() ปฏิเสธ development อย่างตั้งใจ ตัว dialog ไม่ตรวจ edition
+- [x] OUI2 แยกหน้าจอ Owner/Customer/ตัวติดตั้งไม่พร้อม ซ่อนฟอร์มเปิดใช้ของ Owner แสดงวิธีใช้ Manager และให้ปุ่มสถานะหลักบอกรุ่นชัด — เสร็จ 2026-12-24 10:27 +07:00; Owner แสดงพร้อมใช้งาน/ไม่มีวันหมดอายุ ไม่มีขั้นตอนลูกค้า 365 วันใน status; keyless ไม่เปิดฟอร์ม; version 0.1.1
+- [x] OUI3 regression กดขอรหัสใน Owner ไม่เรียก backend/clipboard/error; Customer ยังสร้างรหัสและเปิดใช้ได้; full checks — เสร็จ 2026-12-24 10:28 +07:00; Licensing 29 เคส, full 611 passed/4 skipped in 75.87s; ruff และ encoding ผ่าน
+- [x] OUI4 build และสร้างตัวติดตั้งโปรแกรมหลักฉบับแก้ใหม่ ทดสอบแพ็กเกจ/installer แยกโปรไฟล์ รักษาข้อมูลและตัวติดตั้งเดิม ไม่แก้ Manager ที่ทำงานได้อยู่แล้ว — เสร็จ 2026-12-24 10:31 +07:00; build selftest 0/invalid URI 2; native Windows คลิกปุ่ม Owner เห็นหน้าใช้งานทันที ไม่มีฟอร์มลูกค้า ปิดกลับได้ และออก QA rc=0; installer install/upgrade/uninstall/data retention ผ่าน
+
+Prompt ต่อ: OUI1–OUI4 เสร็จแล้ว เวอร์ชัน 0.1.1 แก้ UI Owner ที่เคยแสดงปุ่มลูกค้าโดยผิดบริบท ดู app/ui/license_dialog.py และผล full tests 611 passed/4 skipped ตัวติดตั้งล่าสุด dist/installers-owner-ui-fix-20261224/VideoToMarkdownAI-Owner-Setup-0.1.1-owner-ui-fix-20261224.exe; QA output-program/installer-qa-owner-ui-fix-20261224-owner/result.json ผ่านแล้ว Manager 0.1.0 เดิมใช้ต่อได้ อย่าปลดล็อก Customer หรือสร้างกุญแจจริงแทนเอก ใช้ Python .venv/runtime312/Scripts/python.exe และ tag ใหม่ ไม่ติดตั้งทับแอปที่เอกกำลังเปิด
+
+ส่งมอบ Owner UI 0.1.1 — 2026-12-24 10:31 +07:00: Setup 249,777,319 bytes SHA256 E19186787968AB959732488F41E522AF937EE2AC4E59301FC5F200EF9794BE9E; ใช้ payload dist/owner-ui-fix-20261224; ทดสอบ native ในโปรไฟล์ชั่วคราว ไม่แตะ config/License/protocol จริง ไม่มี private key ใหม่ และไม่เรียก AI จริง
+
+## Package installer — 2026-12-24
+
+- [x] PKG1 ตรวจ build/เครื่องมือ installer และระบุรุ่นให้ชัด: เอกยืนยันแยกตัวติดตั้งโปรแกรมใช้งานกับ Manager เป็น 2 ไฟล์ ใช้ Owner dev สำหรับเอก; Customer ต้อง public key จริง ห้ามใช้ customer-qa — เสร็จ 2026-12-24 10:12 +07:00; พบ Inno Setup 6 พร้อม Thai.isl
+- [x] PKG2 สร้าง Inno Setup แบบติดตั้งต่อผู้ใช้ ไม่ต้อง admin พร้อม shortcut/uninstall และรักษา config, License, output และโมเดลเดิม — เสร็จ 2026-12-24 10:12 +07:00; แยก AppId/โฟลเดอร์ Owner กับ Manager ไม่มี wildcard ลบข้อมูล; uninstall ล้าง protocol เฉพาะ command ที่ชี้ exe ของตัวเอง
+- [x] PKG3 ทำสคริปต์สร้าง installer ซ้ำได้ แยกชื่อรุ่น/โฟลเดอร์ output ไม่ทับแพ็กเกจเก่า ไม่รวมกุญแจส่วนตัว — เสร็จ 2026-12-24 10:18 +07:00; scripts/build_installer.ps1 + installer_package.py; ปฏิเสธ customer-qa, private key ปะปน และการใช้ Owner payload เป็น Customer ผ่าน
+- [x] PKG4 compile Setup.exe จริง ตรวจติดตั้ง/อัปเกรด/ถอนแบบแยกพื้นที่ QA และไม่แก้ protocol/shortcut/config ของเอก พร้อม SHA256/คู่มือ/ผลทดสอบ — เสร็จ 2026-12-24 10:18 +07:00; ทั้ง Owner และ Manager v2 ผ่าน install/hash match/upgrade/uninstall/data retention และปฏิเสธคนละ edition ก่อน copy; Owner installed selftest ผ่าน ผล output-program/installer-qa-20261224-v2-{owner,manager}/result.json
+
+Prompt ต่อ: PKG1–PKG4 เสร็จแล้ว อ่าน docs/INSTALLER.md และ docs/LICENSING.md ก่อน ตัวติดตั้งล่าสุด 2 ไฟล์แยกอยู่ dist/installers-20261224-v2/ ใช้ Owner dev dist/owner-dev-20261224 และ License Manager dist/license-owner-20261224-v2 เป็น payload; ทดสอบด้วย scripts/qa_installer_package.py ผ่านทั้งสองไฟล์โดยไม่แก้ข้อมูล/registry ของเอก ไม่ได้ติดตั้งทับโปรแกรมจริง หากต้อง build ใหม่ใช้ scripts/build_installer.ps1 และ tag ใหม่ ห้ามส่ง customer-qa เป็นรุ่นขาย รุ่นลูกค้ายังต้อง public.pem จริงของเอก ใช้ Inno Setup C:/Program Files (x86)/Inno Setup 6/ISCC.exe และ Python .venv/runtime312/Scripts/python.exe
+
+ส่งมอบ Package 2026-12-24 10:18 +07:00: Owner Setup 249,776,140 bytes SHA256 87115E3C70BAF4C3441648A4215E73EB7C81B5F3222A884DB70E4C9DBEE4AFC0; Manager Setup 41,946,319 bytes SHA256 A268A5AFE8B58EEAF26B9AC44A4E3FF068E1A52DE5E30B6FDE938F24B6DED652; default main app folderเดิมเพื่อใช้โมเดล medium/small ต่อ ไม่รวมโมเดลใหญ่ใน Setup ไม่สร้างกุญแจจริง ไม่ติดตั้งบนเครื่องลูกค้าใหม่หรือทดสอบ protocol/shortcut จริงใน QA; คู่มือ docs/INSTALLER.md
+
+## License แบบ Project Blueprint — 2026-12-24
+เอกยืนยัน: ออฟไลน์ 365 วัน ผูกเครื่อง/โปรไฟล์ หมดอายุยังอ่านงานเดิมได้ ใช้ product/key/prefix ของ VideoToMarkdownAI แยกจาก Blueprint
+- [x] LIC1 core: Ed25519 ผ่าน cryptography, claims เข้มงวด, เริ่ม/หมดอายุ/ต่ออายุ, DPAPI ผูก Windows user และโฟลเดอร์โปรไฟล์, atomic write ไม่แตะ config/API key — เสร็จ 2026-12-24 09:53 +07:00; ทดสอบ Windows DPAPI และกติกาสิทธิ์ด้วยกุญแจจำลอง
+- [x] LIC2 หน้าจอสิทธิ์ลูกค้า: คัดลอกรหัสเครื่อง วางรหัสเปิดใช้ ดูสถานะ/หมดอายุ; ไม่มี private key ในแอปลูกค้า — เสร็จ 2026-12-24 09:53 +07:00; Qt dialog activation/reload ผ่าน
+- [x] LIC3 เจ้าของ: เครื่องมือแยกสร้างกุญแจเข้ารหัสนอก repo ออกรหัส/ต่ออายุพร้อมตรวจสรุปก่อนยืนยัน ไม่สร้างกุญแจจริงแทนเจ้าของ — เสร็จ 2026-12-24 09:53 +07:00; build เครื่องมือแยกผ่าน ทดสอบ encrypted PEM/DPAPI ด้วยกุญแจจำลองเท่านั้น
+- [x] LIC4 บังคับสิทธิ์ใน pipeline/CLI/Queue/Record/AI test ไม่ใช่ซ่อนปุ่มอย่างเดียว; expired อ่าน/คัดลอก/export งานเดิมได้ ไม่ลบข้อมูล — เสร็จ 2026-12-24 09:53 +07:00; ทดสอบ 24 เคสรวม provider จริง 4 แบบถูกบล็อกก่อน transport และ Queue ไม่แตะงานเดิม
+- [x] LIC5 build แยก Owner development / Customer (ต้อง public key) ฝังค่าใน executable ไม่รับ runtime env/config เพื่อปลดล็อก; frozen ที่ bootstrap หายต้อง locked — เสร็จ 2026-12-24 10:03 +07:00; frozen customer QA ผ่าน locked/activate/reload/expired/renew/copied-profile และ inventory ไม่มี scripts.license_owner; owner-dev selftest ผ่าน
+- [x] LIC6 unit/integration/native Windows DPAPI + GUI; เอกสารและ build ตรวจด้วย synthetic key/profile; ไม่ติดตั้งรุ่นที่ล็อกแอปเจ้าของก่อนมีรหัสจริง — เสร็จ 2026-12-24 10:03 +07:00; 608 passed/4 skipped in 102.03s, ruff/encoding ผ่าน; native Windows owner GUI และ customer activation → main window → document editor readonly ผ่าน; ปิด process QA และลบ temp profiles แล้ว
+
+อ้างอิงที่อ่านจริง: D:/AI-Bootstrapper-Desktop/documents/license.md, desktop/core/license.ts, desktop/shared/license-contract.ts และ scripts/blueprint-license-owner.mjs; เก็บ public key ในแอปลูกค้าเท่านั้น แยกไฟล์ license จากข้อมูลงาน เวลาระบบออฟไลน์ไม่ใช่ trusted time จึงไม่มี remote revoke/การควบคุมจำนวนเครื่องแบบ server
+
+Prompt ทำงานต่อ (ไม่สร้างกุญแจจริงแทนเจ้าของ):
+```text
+อ่าน plan.md ส่วน License และ docs/LICENSING.md ก่อน โค้ดและ QA LIC1–LIC6 เสร็จแล้ว ดู docs/TEST_REPORT.md และ output-program/customer-qa-20261224-v2/result.json ใช้ Python .venv/runtime312/Scripts/python.exe ห้ามแตะ config/API key/output/License จริง ห้ามติดตั้ง customer-qa ทับแอปเจ้าของ สำหรับรุ่นแจกขายรอเอกสร้างกุญแจเองผ่าน dist/license-owner-20261224-v2/VideoToMarkdownAI-LicenseManager/VideoToMarkdownAI-LicenseManager.exe แล้ว build -Customer ด้วย public.pem ของเอกและ tag ใหม่เท่านั้น ไม่ใส่ private key ใน repo หรือ bundle รุ่นทดลองสำหรับเจ้าของอยู่ dist/owner-dev-20261224/VideoToMarkdownAI โปรแกรมติดตั้งเดิมยังไม่ถูกอัปเดต งานนี้ยังไม่ได้ commit/push
+```
+
+ส่งมอบ License 2026-12-24 10:03 +07:00: คู่มือ docs/LICENSING.md; Owner Manager dist/license-owner-20261224-v2 (SHA256 exe 2B026861D3E635F5C46E3C3FACFA82DE3D4DCC6B36888608894DE0B21DFAA065); Owner dev dist/owner-dev-20261224 (SHA256 exe 0B0CA4CEAA76FF23A45022BAD53EA02B172CD41A7112FD2E216847410D351E7F); customer-qa-20261224-v2 เป็นกุญแจจำลองห้ามแจกจริง ไม่สร้างกุญแจขายจริง ไม่ติดตั้งทับแอปเดิม ไม่เรียก provider หรือสื่อจริงระหว่าง QA
+
 ## #55 Preview ว่างหลังเปิดลิงก์วิดีโอ — 2026-12-17
 - [x] L1 ตรวจการนำทางอัตโนมัติของ QTextBrowser เทียบกับ anchorClicked handler — เสร็จ 2026-12-17 21:12 +07:00: baseline real mouse click ทำให้ toPlainText กลายเป็นค่าว่าง พร้อม Qt "No document for videomd://..." หลัง handler ถูกเรียก
 - [x] L2 ให้ลิงก์เปิดผ่าน handler เพียงเส้นทางเดียว โดยคง Preview/scroll/editor/draft เดิม — เสร็จ 2026-12-17 21:13 +07:00: setOpenLinks(False), คง anchorClicked ไป validated handler; native Qt Windows 2 passed จำลอง player success/error โดยไม่เปิดวิดีโอผู้ใช้

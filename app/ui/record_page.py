@@ -644,6 +644,10 @@ class RecordPage(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     # record control
     def start_recording(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         dev = self.device_combo.currentData()
         if dev is None:
             QtWidgets.QMessageBox.warning(self, "Record", "ไม่พบอุปกรณ์ loopback — กดรีเฟรชแล้วลองใหม่")

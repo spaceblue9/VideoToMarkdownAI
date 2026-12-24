@@ -44,6 +44,9 @@ class LMStudioProvider:
         return await with_retry(call, max_retries=self.config.max_retries)
 
     async def generate(self, model: str, messages: list[dict], *, temperature: float = 0.2) -> str:
+        from ..licensing import require_active
+
+        require_active()
         payload = {
             "model": model or self.config.model_id,
             "messages": messages,

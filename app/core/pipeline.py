@@ -93,6 +93,9 @@ def run_pipeline(
     overwrite: bool = False,
     title: str | None = None,
 ) -> PipelineResult:
+    from ..licensing import require_active
+
+    require_active()
     video_path = Path(video_path)
     videos = VideoRepository(db)
     jobs = JobRepository(db)

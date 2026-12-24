@@ -25,6 +25,9 @@ class MockProvider:
         return ["mock-model-th", "mock-model-en"]
 
     async def generate(self, model: str, messages: list[dict], *, temperature: float = 0.2) -> str:
+        from ..licensing import require_active
+
+        require_active()
         if self.fail_with:
             raise self.fail_with
         self.calls.append({"model": model, "messages": messages, "temperature": temperature})

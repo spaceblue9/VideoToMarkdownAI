@@ -293,6 +293,10 @@ class ImportPage(QtWidgets.QWidget):
 
     # --- #50/#60: ดาวน์โหลด YouTube/TikTok ---
     def _start_download(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         url = self.yt_url.text().strip()
         if not url:
             QtWidgets.QMessageBox.information(self, "ดาวน์โหลดลิงก์", "ยังไม่ได้วางลิงก์")
@@ -395,6 +399,10 @@ class ImportPage(QtWidgets.QWidget):
         self._sync_pending()
 
     def _enqueue(self):
+        from ..licensing import ui_require_active
+
+        if not ui_require_active(self):
+            return
         if not self.pending:
             QtWidgets.QMessageBox.information(self, "นำเข้า", "ยังไม่ได้เลือกไฟล์")
             return

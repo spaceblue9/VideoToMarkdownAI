@@ -10,9 +10,9 @@ import os
 import sys
 
 if sys.stdout is None:
-    sys.stdout = open(os.devnull, "w")  # noqa: SIM115 — process-lifetime handle
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 — process-lifetime handle
 if sys.stderr is None:
-    sys.stderr = open(os.devnull, "w")  # noqa: SIM115 — process-lifetime handle
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 — process-lifetime handle
 
 from app.main import main  # noqa: E402
 

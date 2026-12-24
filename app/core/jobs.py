@@ -41,6 +41,14 @@ class QueueWorker(QtCore.QRunnable):
         self._cancel = True
 
     def run(self):  # noqa: D102 — QRunnable entry
+        from ..licensing import LicenseError, require_active
+
+        try:
+            require_active()
+        except LicenseError:
+            self._finished_event.set()
+            self.finished_all.call()
+            return
         jobs = JobRepository(self.db)
         jobs.recover_interrupted()
         provider = None
@@ -53,6 +61,10 @@ class QueueWorker(QtCore.QRunnable):
             log.error("provider init failed: %s", e)
 
         while not self._cancel:
+            try:
+                require_active()
+            except LicenseError:
+                break
             pending = jobs.list_by_state("queued", "paused")
             if not pending:
                 break
@@ -64,6 +76,8 @@ class QueueWorker(QtCore.QRunnable):
                 provider = MockProvider()
             try:
                 self._run_job(jobs, job, provider)
+            except LicenseError:
+                break
             except AppError as e:
                 code, msg = error_to_row(e)
                 log.error("job %s failed: %s", job.job_id, msg)

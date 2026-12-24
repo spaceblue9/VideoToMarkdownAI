@@ -1,5 +1,46 @@
 # TASK_STATUS — Video to Markdown AI
 
+## Customer release กุญแจจริงของเอก — 2026-12-24 14:28 +07:00
+
+- ใช้เฉพาะ D:/LicenseKeys/VideoToMarkdownAI/public.pem; Ed25519 SPKI SHA256 91BEDF348E4BF56F3FBF8B5CA90152A4B29E1BD2EF0B5BB3B0F8DC981EFD8F05; อ่าน entry ใน executable ยืนยัน public key ตรงต้นฉบับและ configure customer; PYZ ไม่มี Owner Manager ไม่เปิด private key
+- Setup: dist/installers-customer-release-20261224/VideoToMarkdownAI-Setup-0.1.1-customer-release-20261224.exe, 249,778,067 bytes, SHA256 87F6AD4F2DC1D46FD73BFB2AD28A18744AFE3AAE4248335CE09E002C78C93174; พร้อม .sha256, SHA256SUMS.txt, release-info.json และ CUSTOMER-README-TH.md
+- Frozen selftest rc=0, invalid URI rc=2; installed Customer เริ่ม locked, ขอ VMD1 ได้, CLI ไม่มีสิทธิ์ปฏิเสธก่อนสร้าง DB; wrong issuer ที่เซ็นด้วยกุญแจจำลองถูกปฏิเสธโดย profile เดิมไม่เปลี่ยนและยัง locked
+- Installer QA ผ่านต่าง edition block/install/hash match/upgrade/uninstall; config, License, model, note, output, owner-key sentinel จำลองยังอยู่; config/License/registry/protocol ของเอกไม่เปลี่ยน; ไม่ติดตั้งทับ Owner
+- Native Windows จาก payload จริง: activation dialog 365 วันพร้อมปุ่มขอรหัส/activate; ปิดเข้า Documents ได้ editor readonly copy/export มีให้ใช้ ออกจาก QA rc=0; ไม่มีการใช้ clipboard/request จริงใน native UI; ลบ profiles/request/wrong-issuer token ชั่วคราวแล้ว
+- Full tests 611 passed/4 skipped in 71.58s, ruff ผ่าน, encoding guard 0; หลักฐาน output-program/customer-release-20261224-package-verification.json และ output-program/installer-qa-customer-release-20261224-customer/result.json
+- ขอบเขต: ยังไม่ได้ออกหรือ activate License จริงด้วยกุญแจของเอก ไม่เปิด private key; positive activation/expired/renewal ผ่านกุญแจจำลองใน suite; QA /QA=1 ข้าม registry/shortcut/protocol integration จริง และยังไม่ได้ทดสอบ Windows เครื่องใหม่ โมเดล STT ก้อนใหญ่ไม่รวมใน Setup คู่มือ docs/CUSTOMER_QUICKSTART.md
+
+
+## Owner License UI 0.1.1 — 2026-12-24 10:31 +07:00
+
+- สาเหตุภาพเอก: Owner ถูกนโยบายปฏิเสธ request_code() แต่ dialog ยังแสดงปุ่มและขั้นตอนลูกค้า แล้วรายงานเป็น Windows/profile ผิดบริบท
+- แก้แยก Owner/Customer/keyless: Owner แสดงพร้อมใช้งาน/ไม่ต้องเปิดใช้/ไม่มีวันหมดอายุ ซ่อนและ disable ฟอร์มลูกค้า มีคำอธิบายการใช้ Manager; header บอกรุ่น Owner; keyless ไม่เสนอปุ่มที่ใช้ไม่ได้; Customer ยังสร้างรหัสและ activate ได้
+- tests: Licensing 29 เคส; full 611 passed/4 skipped in 75.87s; ruff ผ่าน; encoding guard 0; Owner/keyless เรียก handler ตรงก็ไม่แตะ service/clipboard หรือแสดง warning และไม่สร้าง license.json
+- native Windows จาก frozen build: ปุ่มรุ่นเจ้าของพร้อมใช้งานเปิด dialog ที่มีเฉพาะข้อมูล Owner กับปุ่มกลับ ไม่มี form/ปุ่มขอรหัส กลับหน้าหลักและออกโปรแกรม rc=0 ใช้โปรไฟล์ชั่วคราว; ไม่ใช้ภาพ offscreen แทนหลักฐานนี้
+- ตัวติดตั้งล่าสุด dist/installers-owner-ui-fix-20261224/VideoToMarkdownAI-Owner-Setup-0.1.1-owner-ui-fix-20261224.exe (249,777,319 bytes; SHA256 E19186787968AB959732488F41E522AF937EE2AC4E59301FC5F200EF9794BE9E); build selftest 0 และ invalid URI 2
+- installer QA: ปฏิเสธต่าง edition ก่อน copy, install/hash match/upgrade/uninstall/data retention ผ่าน; installed selftest และ Owner mode ผ่าน; config/License/registry/protocol ของเอกตรงเดิม ผล output-program/installer-qa-owner-ui-fix-20261224-owner/result.json; ไม่ได้อัปเดตแอปจริงของเอก Manager เดิมไม่มีการเปลี่ยน
+
+
+## ตัวติดตั้งแยกโปรแกรมหลักและ Manager — 2026-12-24 10:18 +07:00
+
+- ส่งมอบ dist/installers-20261224-v2/ เป็น 2 Setup.exe: โปรแกรมหลัก Owner (249,776,140 bytes) และ License Manager (41,946,319 bytes) พร้อม .sha256 และ SHA256SUMS.txt; payload เดียวกับ License QA ที่ผ่านก่อนหน้า
+- Inno Setup ต่อผู้ใช้ ไม่ต้อง admin มีภาษาไทย/อังกฤษ, shortcut และ uninstaller; โปรแกรมหลัก default folder เดิมเพื่อใช้โมเดล STT เดิมต่อ Manager อยู่คนละโฟลเดอร์ ไม่มีการรวม private key หรือ config/License จริง
+- QA v2 ทั้งคู่: ติดตั้ง → hash exe ตรงต้นฉบับ → จำลองไฟล์ exe เก่าแล้วอัปเกรด → ถอน ผ่านทั้งหมด; config, License, model, note, output และ owner-key sentinel จำลองคงเดิม; คนละ edition ถูกบล็อกก่อน copy; Owner installed --selftest/--license-status ผ่าน
+- guard ตรวจแพ็กเกจ: ปฏิเสธ customer-qa, private key ใน payload และ Owner ที่พยายามแพ็กเป็น Customer ผ่าน; ruff/encoding ผ่าน
+- หลักฐาน output-program/installer-qa-20261224-v2-owner/result.json และ ...-manager/result.json; QA ใช้ /QA=1 ไม่สร้าง shortcut/Apps entry/protocol บนเครื่องจริง ตรวจ registry/config/License เอกก่อน/หลังตรงกัน และลบพื้นที่ชั่วคราวแล้ว ไม่ได้ทดสอบ shortcut/protocol จริงหรือ Windows เครื่องใหม่ ไม่ได้ติดตั้งทับแอปที่เอกใช้อยู่ คู่มือ docs/INSTALLER.md
+
+
+## License ออฟไลน์ 365 วัน — 2026-12-24 10:03 +07:00
+
+- ระบบแยกผลิตภัณฑ์ VMD1/VML1, Ed25519 ผ่าน cryptography; DPAPI ผูก Windows user/ที่อยู่โปรไฟล์, atomic write; มีหน้าจอเปิดใช้/ต่ออายุ และ Owner License Manager แยก
+- หมดอายุยังอ่าน/ค้นหา/คัดลอก/export และดูวิดีโอจากเอกสารเดิมได้ บล็อกเริ่มงานใหม่ใน UI, Queue, CLI, pipeline, Recorder และ provider.generate; ไม่ลบข้อมูลเดิม
+- checks ล่าสุด: 608 passed, 4 skipped in 102.03s; ruff ผ่าน; encoding guard 0; isolated fixtures ไม่ใช้ provider/วิดีโอจริง
+- frozen customer QA: locked เริ่มต้น, CLI ปฏิเสธก่อนสร้าง DB, activate/reload active, copied profile locked, expired, renewal เก็บวันคงเหลือและเพิ่ม 365 วัน; ตรวจ archive ไม่มี scripts.license_owner; profiles/token ชั่วคราวถูกลบ ผล output-program/customer-qa-20261224-v2/result.json
+- build: dist/license-owner-20261224-v2, dist/owner-dev-20261224, dist/customer-qa-20261224-v2; app selftest rc=0 + invalid URI rc=2 ทั้ง owner-dev/customer QA ไม่มีโมเดล STT ใน bundle ใช้การ resolve/cache ตามเดิม
+- native Windows: Owner Manager แสดงไทยได้; frozen customer เปิด activation dialog แล้วปิดเพื่อเข้าหน้าหลัก maximized ได้ ปุ่มสิทธิ์อยู่ด้านบน หน้า Documents เปิดได้ ช่อง Markdown เป็น readonly; ปิดแอป QA ด้วย rc=0
+- ปรับ CLI ตรวจสิทธิ์ก่อน import pipeline และกำหนด UTF-8 ให้ devnull ใน windowed entry หลัง QA รุ่นแรก timeout; รอบ v2 ผ่าน ไม่มีการใช้ผลรุ่นแรกแทนผลล่าสุด
+- ขอบเขต: ยังไม่สร้างกุญแจขายจริง/ออกสิทธิ์จริง ไม่ติดตั้งทับแอปเดิม ไม่ทดสอบเครื่องลูกค้าใหม่หรือ live-provider; offline ใช้เวลา OS ไม่มี remote revoke/seat server; คู่มือ docs/LICENSING.md
+
 ## ฟีเจอร์ #60 — ดาวน์โหลดลิงก์ TikTok ได้ (เช่นเดียวกับ YouTube) — ส่งมอบ 2026-12-21 08:58 +07:00 — ปิด 2026-12-21 11:20 (ผู้ใช้ยืนยัน)
 
 - [x] Feasibility probe (หลักฐานจริง): direct TikTok = connection reset (เครือข่ายมหาวิทยาลัยบล็อก); ผ่าน proxy `muproxy-basic.mahidol:8080` = extraction 3/3 + ดาวน์โหลดจริงสำเร็จ; yt-dlp อ่าน registry proxy เองเมื่อไม่มี env (เงื่อนไขที่แอปเปิดจาก Explorer) → ไม่ต้องแก้โค้ด proxy ใด ๆ; `trust_env=False` (#58) เฉพาะ httpx provider client ไม่กระทบ yt-dlp; `.mp3`/`.m4a`/`.aac` อยู่ใน `formats.py` SUPPORTED_SUFFIXES อยู่แล้ว

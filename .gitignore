@@ -22,6 +22,12 @@ tools/
 .env
 *.env
 !.env.example
+# Owner keys and local license records must stay outside version control.
+*.dpapi
+private.pem
+*private-key*.pem
+license.json
+license.json.lock
 
 # logs / local data
 *.log

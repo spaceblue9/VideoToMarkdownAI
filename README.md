@@ -4,7 +4,7 @@
 
 > เอกสารนี้เขียนเพื่อ: (ก) มนุษย์อ่านเพื่อเข้าใจภาพรวม (ข) **AI/developer อ่านเพื่อเรียนรู้ระบบและแก้ไขต่อยอดได้ทันที** — ส่วน "สำหรับ AI" ด้านล่างคือแผนที่อ่านโค้ด + convention ที่ห้ามละเมิด + prompt template สำหรับสั่งงาน
 
-สถานะ: v0.1.0 — Windows desktop app | รอบปรับปรุง 17/12/2026: **523 passed + 1 skipped**; ประวัติ field verification เดิมและสถานะ build/owner acceptance รอบใหม่ดู `TASK_STATUS.md` และ `docs/TEST_REPORT.md`
+สถานะ: v0.1.1 — Windows desktop app | ล่าสุด 24/12/2026: **611 passed + 4 skipped**; แก้หน้าสิทธิ์ Owner ให้ใช้ได้ทันทีโดยไม่ขอรหัสเครื่อง ประวัติ field verification และสถานะ build/owner acceptance ดู `TASK_STATUS.md` และ `docs/TEST_REPORT.md`
 
 ---
 
@@ -98,6 +98,8 @@ $env:PYTHONIOENCODING='utf-8'
 ```
 
 Build + ship (ลำดับสำคัญ — ผู้ใช้รัน exe ที่ติดตั้ง ไม่ใช่อายะจาก repo):
+
+ตั้งแต่เพิ่มระบบ License คำสั่ง build ปกติด้านล่างเป็นรุ่นเจ้าของ/พัฒนา สำหรับแจกขายต้องใช้ `-Customer -LicensePublicKey <public.pem> -BuildTag <ชื่อใหม่>` ตาม [คู่มือ License](docs/LICENSING.md) และเลือกโฟลเดอร์รุ่นลูกค้าให้ถูกก่อนสร้าง installer
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1   # dist\ → selftest PASS
@@ -253,3 +255,9 @@ C:\Users\user\AppData\Local\Temp\opencode\shot_layout.py) แล้ว pytest/ru
 ที่ติดตั้ง + ตรวจว่า process วิ่งอยู่ (Responding) — รายงานผลทุกหัวข้อเป็นภาษาไทย
 พร้อมสรุปงานที่ค้างใน TASK_STATUS.md (ส่วน Active/Blocked)
 ```
+
+## ระบบ License
+
+รองรับ License ออฟไลน์ 365 วัน พร้อมเครื่องมือเจ้าของแยกต่างหาก หมดอายุยังอ่าน/ส่งออกงานเดิมได้ ดูขั้นตอนเปิดใช้ ออกสิทธิ์ ต่ออายุ และ build รุ่นลูกค้าที่ [คู่มือ License](docs/LICENSING.md) รุ่นรันจาก source/build ปกติเป็น development; รุ่นแจกขายต้อง build ด้วย `-Customer -LicensePublicKey`.
+
+ตัวติดตั้ง Windows แบบ Setup.exe แยกโปรแกรมหลัก Owner กับ License Manager พร้อมคำสั่งสร้างซ้ำและขอบเขต QA ดู [คู่มือตัวติดตั้ง](docs/INSTALLER.md).
