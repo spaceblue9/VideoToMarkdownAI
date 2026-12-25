@@ -1,5 +1,16 @@
 # TASK_STATUS — Video to Markdown AI
 
+## บั๊ก #61 — รหัสเปิดใช้ไม่ผ่านในไดอะล็อก "สิทธิ์ใช้งาน": คีย์สาธารณะที่ฝังใน exe ≠ คีย์เจ้าของ — ส่งมอบ 2026-12-25 09:55 +07:00
+
+- ต้นเหตุพิสูจน์แล้ว (ไม่ใช่เดา): คีย์ที่ฝังใน exe ที่ติดตั้งอยู่ (build 24/12 14:24 จากเวิร์กสเปซ `F:\VideoToMarkdownAI` ตาม Inno log, tag `customer-release-20261224`) = คีย์ A `MCowBQYDK2VwAyEAPEdMD1ce…QVo=` แต่คู่คีย์เจ้าของใน `D:\VideoToMD` ถูกสร้าง 24/12 **15:30** — หลัง build exe (คีย์ B `…pRbo4k1y…`) → ทุกรหัสที่ License Manager เซ็นด้วย private key ของ B ตรวจลายเซ็นใน exe ที่ฝัง A ไม่ผ่าน → dialog จับ exception ทุกชนิดเป็นข้อความเดียว "รหัสใช้ไม่ได้/หมดอายุ/สั้นกว่าสิทธิ์เดิม…"
+- หลักฐาน: สกัดคีย์จาก CArchive ของ exe ที่ติดตั้งจริง (`entry_videomd`) = A ≠ B; ออกรหัส `VML1.` จริงให้เครื่องนี้ (`VMD1.e75dc399…`) ด้วย `owner-key.dpapi` → ตรวจด้วย B = `active` ตรวจด้วย A = `locked` (ตรงกับภาพผู้ใช้)
+- private key ของ A และโฟลเดอร์ `D:\LicenseKeys` ไม่มีเหลือบนเครื่อง (ไดรฟ์ F: ถูกถอดออก — ตรวจแล้วเหลือ C/D/E) → ไม่มีการทางออกอื่นนอกจากสร้าง exe ใหม่ด้วยคีย์ B
+- การแก้ไข (ทำครบ): build `customer-release-20261225` ด้วย `-Customer -LicensePublicKey D:\VideoToMD\public.pem` (rc=0, 1378.8 MB, selftest rc=0, invalid URI rc=2) → สกัดคีย์จาก exe ใหม่ยืนยัน = B แบบ byte-for-byte, ไม่มี A ปน (PASS) → ถอนรุ่นเก่า `unins000.exe /VERYSILENT` rc=0 โฟลเดอร์หาย → `install.ps1 -InstallDir D:\VideoToMarkdownAI-Program` INSTALL OK (selftest ผ่าน, protocol owner=VideoToMarkdownAI ชี้ exe ใหม่) → ตรวจ exe ที่ติดตั้ง: คีย์ = B PASS; โมเดล STT 8 ไฟล์/1923.40 MB คงเดิม; `license.json` 495 B เวลาเดิม (identity ไม่เปลี่ยน → machine code เดิม) → เปิดแอปใหม่ PID 38264 Responding=True
+- ออกหัส 365 วันใหม่ reference `local-owner` ให้เครื่องนี้ (prefix `VML1.` 374 ตัว, ตรวจ active ด้วยคีย์เจ้าของแล้ว) เก็บไว้ที่ `Temp\opencode\issued_token61.txt` + ส่งให้ผู้ใช้ในแชต; ผู้ใช้ activate เองผ่านไดอะล็อก (ไม่ activate แทน)
+- ชุดเทสต์หลัง pull ฟีเจอร์ license (e6bd104) — รันใหม่เป็นหลักฐาน: junitxml **615 tests, 0 failures, 0 errors, 4 skipped** (611 passed, 46.7 วิ), exit code 0, ruff ผ่าน, encoding guard 0, stray scan 0
+- หมายเหตุ: บรรทัดสรุปของ pytest หายเมื่อ redirect เป็นไฟล์ (รัน 3 ครั้ง) แต่ junitxml + exit code 0 เป็นหลักฐานที่แน่นพอ; รันไฟล์เดียวมีสรุปปกติ (31 passed) — ไม่กระทบงาน, สมควรไล่ดูทีหลัง
+- ขอบเขต/ขั้นถัดไป: เอกต้องกด Activate เองในไดอะล็อกเพื่อยืนยัน; License Manager (ยังเปิดอยู่ PID เดิม) ออกหัสลูกค้ารายใหม่ได้ด้วยกุญแจคู่เดิม `D:\VideoToMD`; ถ้าจะ ship เป็นตัวติดตั้ง Inno ต้องมี ISCC (เครื่องนี้ไม่มี) — ใช้ install.ps1 ไปก่อน; `package-info.json` ไม่มีในรอบ install นี้เพราะเป็นของขั้นตอน installer_package.py (แอปไม่อ่านตอนรัน)
+
 ## GitHub หลังเอกยืนยันใช้งานได้ — 2026-12-24 14:42 +07:00
 
 - เอกยืนยัน "ได้แล้วครับ" และขอ commit/push; commit หลัก e2fd549de54f68903970e694b4ab7ae8be86985d สำเร็จใน main (39 files); ตรวจไม่พบ private key, License จริง, device request, API token หรือ binary ใน commit; checks ล่าสุด 611 passed/4 skipped, ruff/encoding ผ่าน
